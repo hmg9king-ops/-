@@ -1387,8 +1387,14 @@ class برنامه:
         def nرمال_نام(نام):
             return نرمال(نام)
 
-        def نمایش_نام(نام):
+        def نمایش_نام(نام, event=None):
             وضعیت.configure(text=f'کشور: {نام} | برای انتخاب، روی کشور کلیک کن.', fg=رنگ['موفق'])
+            if event is not None:
+                نقشه.delete('hover_label')
+                x = نقشه.canvasx(event.x) + 12
+                y = نقشه.canvasy(event.y) - 12
+                نقشه.create_text(x, y, text=نام, fill='#FFFFFF', anchor='sw', font=(فونت, 11, 'bold'), tags=('hover_label',))
+                نقشه.tag_raise('hover_label')
 
         def مرکز_ویژگی(ویژگی):
             نقاط = [نقطه for حلقه in ویژگی['rings'] for نقطه in حلقه]
@@ -1486,7 +1492,9 @@ class برنامه:
                         نقاط.extend((x, y))
                     if len(نقاط) >= 6:
                         نقشه.create_polygon(*نقاط, fill=fill, outline=outline, width=1, tags=(tag,))
-                نقشه.tag_bind(tag, '<Enter>', lambda _e, n=نام: نمایش_نام(n))
+                نقشه.tag_bind(tag, '<Enter>', lambda e, n=نام: نمایش_نام(n, e))
+                نقشه.tag_bind(tag, '<Motion>', lambda e, n=نام: نمایش_نام(n, e))
+                نقشه.tag_bind(tag, '<Leave>', lambda _e: نقشه.delete('hover_label'))
                 نقشه.tag_bind(tag, '<Button-1>', lambda _e, n=نام: انتخاب(n))
                 if انتخاب_فعلی:
                     نقشه.tag_raise(tag)
@@ -1538,7 +1546,14 @@ class برنامه:
         انتخاب = tk.StringVar(value=کشورها[0])
         فهرست = ttk.Combobox(کنترل, textvariable=انتخاب, values=کشورها, state='readonly', width=30)
         فهرست.pack(side='right', padx=8)
-        وضعیت = برچسب(self.محتوا, 'هنوز داده‌ای دریافت نشده است.', 9, رنگ['کم‌رنگ'])
+        فایل_گزارش_بیرونی = مسیر / 'اطلاعات_بیرونی.json'
+        try:
+            گزارش‌های_ذخیره = json.loads(فایل_گزارش_بیرونی.read_text(encoding='utf-8')) if فایل_گزارش_بیرونی.exists() else {}
+            if not isinstance(گزارش‌های_ذخیره, dict):
+                گزارش‌های_ذخیره = {}
+        except Exception:
+            گزارش‌های_ذخیره = {}
+        وضعیت = برچسب(self.محتوا, f'اطلاعات عمومی ذخیره‌شده برای {len(گزارش‌های_ذخیره)} از {len(کشورها)} کشور', 9, رنگ['کم‌رنگ'])
         وضعیت.pack(anchor='e', padx=32, pady=5)
         قاب = tk.Frame(self.محتوا, bg=رنگ['پنل'])
         قاب.pack(fill='both', expand=True, padx=28, pady=10)
@@ -1587,7 +1602,10 @@ class برنامه:
                             خروجی.append(f'{عنوان}: داده عمومی موجود نیست')
                     خروجی.extend(['', 'منابع:', 'https://restcountries.com/', 'https://data.worldbank.org/', '', 'توجه: آخرین سال در دسترس ممکن است برای شاخص‌ها متفاوت باشد. این اطلاعات خودکار و بدون راستی‌آزمایی مستقل هستند.'])
                     نتیجه = '\n'.join(خروجی)
-                    self.ریشه.after(0, lambda: (نمایش(نتیجه), وضعیت.configure(text=f'دریافت اطلاعات {نام} کامل شد.', fg=رنگ['موفق'])))
+                    گزارش‌های_ذخیره[نام] = {'زمان': datetime.now().astimezone().isoformat(), 'گزارش': نتیجه}
+                    ذخیره_امن(فایل_گزارش_بیرونی, متن_پایدار(گزارش‌های_ذخیره))
+                    تعداد_گزارش = len(گزارش‌های_ذخیره)
+                    self.ریشه.after(0, lambda: (نمایش(نتیجه), وضعیت.configure(text=f'اطلاعات عمومی ذخیره‌شده برای {تعداد_گزارش} از {len(کشورها)} کشور | آخرین دریافت: {نام}', fg=رنگ['موفق'])))
                 except Exception as خطا:
                     پیام = f'دریافت اطلاعات ناموفق بود.\n{type(خطا).__name__}: {خطا}\n\nاتصال اینترنت، محدودیت سرویس یا نبود ترجمه نام کشور را بررسی کن.'
                     self.ریشه.after(0, lambda: (نمایش(پیام), وضعیت.configure(text='دریافت اطلاعات انجام نشد.', fg=رنگ['خطر'])))
