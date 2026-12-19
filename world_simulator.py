@@ -239,11 +239,14 @@ class PersistenceEngine:
     """ذخیره‌سازی SQLite با نسخه‌بندی سادهٔ طرح داده."""
 
     def __init__(self, path: Path | str = DB_PATH):
-        self.path = str(path)
+        self._memory_uri = path == ":memory:"
+        self.path = ("file:world_simulator_shared?mode=memory&cache=shared"
+                     if self._memory_uri else str(path))
+        self._keeper = sqlite3.connect(self.path, uri=self._memory_uri) if self._memory_uri else None
         self._initialize()
 
     def connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path)
+        connection = sqlite3.connect(self.path, uri=self._memory_uri)
         connection.row_factory = sqlite3.Row
         return connection
 
