@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import time
+import random
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, List
@@ -178,6 +179,275 @@ class PersianAI:
         return path
 
 
+
+# ---------------------------------------------------------------------------
+# شبیه‌ساز جهان: اقتصاد و ادارهٔ کشورها به‌صورت نوبتی و متنی
+# ---------------------------------------------------------------------------
+
+WORLD_COUNTRIES = [
+    "ایران", "ترکیه", "آلمان", "فرانسه", "ژاپن", "هند", "برزیل",
+    "مصر", "کانادا", "استرالیا", "اندونزی", "مکزیک", "نروژ",
+    "کرهٔ جنوبی", "آرژانتین", "ایتالیا", "اسپانیا", "پاکستان",
+    "عربستان", "آفریقای جنوبی",
+]
+WORLD_BUDGET = 1000
+WORLD_CATEGORIES = {
+    "economy": ("اقتصاد و صنعت", 1.00),
+    "education": ("آموزش و پژوهش", 0.65),
+    "infrastructure": ("زیرساخت", 0.80),
+    "health": ("سلامت عمومی", 0.55),
+    "diplomacy": ("دیپلماسی", 0.35),
+    "defense": ("آمادگی دفاعی", 0.30),
+}
+
+
+def _clamp(value: float, low: float = 0, high: float = 100) -> float:
+    return max(low, min(high, value))
+
+
+def _read_number(prompt: str, minimum: int = 0) -> int:
+    while True:
+        raw = input(prompt).strip()
+        try:
+            value = int(raw)
+            if value < minimum:
+                print(f"عدد باید حداقل {minimum} باشد.")
+                continue
+            return value
+        except ValueError:
+            print("لطفاً یک عدد صحیح وارد کن.")
+
+
+class WorldSimulator:
+    """شبیه‌ساز نوبتی چندکشوری با بودجه، شاخص‌ها و گزارش فارسی."""
+
+    def __init__(self):
+        self.round_number = 1
+        self.countries = {}
+        self.history = []
+
+    def setup(self):
+        print("\n" + "=" * 58)
+        print("                 شبیه‌ساز جهان")
+        print("=" * 58)
+        print("هر بازیکن یک کشور انتخاب می‌کند. انتخاب کشور تکراری نیست.")
+        available = WORLD_COUNTRIES.copy()
+        random.shuffle(available)
+        count = _read_number("تعداد بازیکنان (۱ تا ۱۰): ", 1)
+        count = min(count, 10)
+        for index in range(count):
+            player = input(f"نام بازیکن {index + 1}: ").strip() or f"بازیکن {index + 1}"
+            while True:
+                print("کشورهای باقی‌مانده: " + "، ".join(available))
+                selected = normalize_fa(input(f"{player}، کشور خود را انتخاب کن: "))
+                match = next((c for c in available if normalize_fa(c) == selected), None)
+                if match:
+                    available.remove(match)
+                    self.countries[match] = {
+                        "player": player,
+                        "budget": WORLD_BUDGET,
+                        "treasury": 0,
+                        "economy": 50.0,
+                        "education": 50.0,
+                        "infrastructure": 50.0,
+                        "health": 50.0,
+                        "diplomacy": 50.0,
+                        "defense": 50.0,
+                        "stability": 60.0,
+                        "population": 10.0,
+                    }
+                    break
+                print("این کشور در فهرست نیست یا قبلاً انتخاب شده است.")
+        print(f"\nبازی با {len(self.countries)} کشور آغاز شد.")
+        print(f"بودجهٔ اولیهٔ هر کشور: {WORLD_BUDGET} واحد")
+        print("شاخص‌ها از ۰ تا ۱۰۰ هستند. هر نوبت معادل یک دورهٔ فرضی است.")
+
+    def show_status(self):
+        print(f"\n--- وضعیت جهان | دور {self.round_number} ---")
+        for name, state in self.countries.items():
+            print(
+                f"{name} ({state['player']}) | خزانه: {state['treasury']:.0f} | "
+                f"بودجهٔ قابل‌تصمیم: {state['budget']:.0f} | "
+                f"اقتصاد: {state['economy']:.1f} | ثبات: {state['stability']:.1f}"
+            )
+
+    def _collect_orders(self):
+        orders = {}
+        print("\n--- مرحلهٔ تصمیم‌گیری ---")
+        print("بودجه را میان بخش‌ها تقسیم کن. مجموع هزینه‌ها نباید از بودجه بیشتر شود.")
+        print("برای هر بخش عدد صفر تا سقف بودجه را وارد کن.")
+        for name, state in self.countries.items():
+            print(f"\nکشور: {name} | بازیکن: {state['player']} | بودجه: {state['budget']:.0f}")
+            allocation = {}
+            remaining = int(state["budget"])
+            for key, (label, _) in WORLD_CATEGORIES.items():
+                amount = _read_number(f"  {label} (مانده {remaining}): ", 0)
+                while amount > remaining:
+                    print("این مقدار از بودجهٔ باقی‌مانده بیشتر است.")
+                    amount = _read_number(f"  {label} (مانده {remaining}): ", 0)
+                allocation[key] = amount
+                remaining -= amount
+            orders[name] = allocation
+            print(f"بودجهٔ استفاده‌نشده: {remaining}")
+        return orders
+
+    def _resolve_country(self, name, allocation):
+        state = self.countries[name]
+        spent = sum(allocation.values())
+        state["treasury"] += state["budget"] - spent
+
+        # اثرها عمداً کلان و انتزاعی‌اند؛ این بازی شبیه‌ساز سیاست عمومی است.
+        for key, amount in allocation.items():
+            _, weight = WORLD_CATEGORIES[key]
+            state[key] = _clamp(state[key] + (amount / max(WORLD_BUDGET, 1)) * 18 * weight)
+
+        economic_push = allocation["economy"] / WORLD_BUDGET
+        education_push = allocation["education"] / WORLD_BUDGET
+        infrastructure_push = allocation["infrastructure"] / WORLD_BUDGET
+        health_push = allocation["health"] / WORLD_BUDGET
+        diplomacy_push = allocation["diplomacy"] / WORLD_BUDGET
+        defense_push = allocation["defense"] / WORLD_BUDGET
+
+        # رشد اقتصادی از ترکیب سرمایه‌گذاری و شرایط داخلی به دست می‌آید.
+        growth = (
+            (state["economy"] - 50) * 0.012
+            + economic_push * 1.8
+            + education_push * 0.45
+            + infrastructure_push * 0.65
+            + random.uniform(-0.45, 0.45)
+        )
+        state["economy"] = _clamp(state["economy"] + growth)
+        state["stability"] = _clamp(
+            state["stability"] + health_push * 1.2 + education_push * 0.5
+            + economic_push * 0.35 - max(0, 0.7 - economic_push) * 0.8
+            + random.uniform(-0.8, 0.8)
+        )
+        state["population"] = max(
+            1.0, state["population"] + (state["health"] - 50) * 0.002
+            + random.uniform(-0.03, 0.05)
+        )
+        state["budget"] = max(
+            100, int(WORLD_BUDGET * (0.65 + state["economy"] / 125)
+                     + state["stability"] * 1.2 + state["treasury"] * 0.08)
+        )
+        state["treasury"] = max(0, state["treasury"] * 0.92)
+
+        notes = []
+        if economic_push >= 0.35:
+            notes.append("سرمایه‌گذاری اقتصادی به افزایش ظرفیت تولید کمک کرد")
+        if education_push >= 0.25:
+            notes.append("بخش آموزش و پژوهش تقویت شد")
+        if infrastructure_push >= 0.25:
+            notes.append("زیرساخت‌های کشور توسعه یافت")
+        if health_push >= 0.20:
+            notes.append("خدمات سلامت بهبود پیدا کرد")
+        if diplomacy_push >= 0.20:
+            notes.append("فعالیت دیپلماتیک کشور گسترش یافت")
+        if defense_push >= 0.20:
+            notes.append("شاخص آمادگی دفاعی افزایش یافت")
+        if not notes:
+            notes.append("تغییرات این دوره محدود بود و منابع با احتیاط تخصیص یافت")
+        if state["stability"] < 35:
+            notes.append("ثبات داخلی پایین است و مدیریت اقتصادی با دشواری روبه‌روست")
+        elif state["stability"] > 75:
+            notes.append("ثبات داخلی مطلوب، اجرای برنامه‌ها را آسان‌تر کرد")
+
+        return {
+            "spent": spent,
+            "growth": growth,
+            "notes": notes,
+            "allocation": allocation.copy(),
+        }
+
+    def _diplomatic_effects(self, results):
+        # تعامل کشورها فقط در سطح اعتماد و همکاری عمومی مدل می‌شود.
+        names = list(self.countries)
+        for name in names:
+            partners = [other for other in names if other != name]
+            if not partners:
+                continue
+            own = results[name]["allocation"]["diplomacy"]
+            if own >= 200:
+                partner = random.choice(partners)
+                other_diplomacy = results[partner]["allocation"]["diplomacy"]
+                if other_diplomacy >= 100:
+                    self.countries[name]["diplomacy"] = _clamp(
+                        self.countries[name]["diplomacy"] + 0.8
+                    )
+                    self.countries[partner]["diplomacy"] = _clamp(
+                        self.countries[partner]["diplomacy"] + 0.5
+                    )
+                    results[name]["notes"].append(
+                        f"گفت‌وگو با {partner} زمینهٔ همکاری محدودی ایجاد کرد"
+                    )
+                    results[partner]["notes"].append(
+                        f"ارتباط دیپلماتیک با {name} تقویت شد"
+                    )
+
+    def _narrate(self, name, result):
+        state = self.countries[name]
+        direction = "رشد" if result["growth"] >= 0 else "افت"
+        print(f"\n╔══ گزارش راوی: {name} ══")
+        print(f"║ بازیکن: {state['player']}")
+        print(f"║ بودجهٔ مصرف‌شده: {result['spent']} واحد")
+        print(f"║ اقتصاد: {direction} {abs(result['growth']):.2f} امتیازی")
+        print("║ رویدادهای این دوره:")
+        for note in result["notes"]:
+            print(f"║ • {note}")
+        print(
+            f"║ شاخص‌ها | اقتصاد {state['economy']:.1f} | "
+            f"آموزش {state['education']:.1f} | زیرساخت {state['infrastructure']:.1f}"
+        )
+        print(
+            f"║ سلامت {state['health']:.1f} | دیپلماسی {state['diplomacy']:.1f} | "
+            f"آمادگی دفاعی {state['defense']:.1f} | ثبات {state['stability']:.1f}"
+        )
+        print(f"║ بودجهٔ دور بعد: {state['budget']} واحد")
+        print("╚" + "═" *  thirty if False else "╚════════════════════════════")
+
+    def play_round(self):
+        orders = self._collect_orders()
+        results = {
+            name: self._resolve_country(name, allocation)
+            for name, allocation in orders.items()
+        }
+        self._diplomatic_effects(results)
+        print("\n" + "=" * 58)
+        print(f"                 نتایج دور {self.round_number}")
+        print("=" * 58)
+        for name, result in results.items():
+            self._narrate(name, result)
+        self.history.append({"round": self.round_number, "results": results})
+        self.round_number += 1
+
+    def run(self):
+        self.setup()
+        while True:
+            self.show_status()
+            choice = input("\n[Enter] شروع دور بعد | /status وضعیت | /end پایان بازی: ").strip().lower()
+            if choice in {"/end", "/exit", "پایان"}:
+                print("\nراوی: بازی به پایان رسید. جدول نهایی کشورها:")
+                ranked = sorted(
+                    self.countries.items(),
+                    key=lambda item: (
+                        item[1]["economy"] + item[1]["stability"]
+                        + item[1]["education"] + item[1]["health"]
+                    ),
+                    reverse=True,
+                )
+                for rank, (name, state) in enumerate(ranked, 1):
+                    score = (
+                        state["economy"] + state["stability"]
+                        + state["education"] + state["health"]
+                    ) / 4
+                    print(f"{rank}. {name} — امتیاز توسعه {score:.1f}")
+                break
+            if choice == "/status":
+                continue
+            self.play_round()
+
+
+
 def print_help() -> None:
     print(
         "\nدستورهای قابل استفاده:\n"
@@ -220,6 +490,12 @@ def main() -> None:
             continue
         if command == "/reset":
             assistant.reset()
+            continue
+        if command == "/world":
+            try:
+                WorldSimulator().run()
+            except (KeyboardInterrupt, EOFError):
+                print("\\nراوی: شبیه‌ساز متوقف شد.")
             continue
         if command == "/save":
             try:
