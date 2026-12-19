@@ -469,10 +469,10 @@ class AgentEngine:
         elif action == "debt_reduction":
             payment = min(country.cash, country.debt, country.gdp*D("0.002"))
             if payment:
-                country.cash -= payment
+                self.world.finance.post(country, "expense", "debt_service", payment,
+                    "بازپرداخت اصل بدهی",
+                    transaction_id="debt:"+decision["decision_id"])
                 country.debt -= payment
-                self.world.emit("debt.payment", "بازپرداخت بدهی", [country.country_id],
-                                {"amount": payment})
         self.remember(country.country_id, "outcome",
                       {"action": action, "cost": str(cost), "period": self.world.period})
 
