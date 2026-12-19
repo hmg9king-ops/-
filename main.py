@@ -23,6 +23,9 @@ import os
 import json
 import uuid
 import hashlib
+import threading
+import urllib.request as درخواست_وب
+import urllib.parse as تجزیه_وب
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -827,6 +830,7 @@ class برنامه:
         self.ریشه = ریشه
         self.جهان = داده
         self.صفحه = 'داشبورد'
+        self.پدافندهای_نقشه = {}
         self.ریشه.title(f'{نام_برنامه} | نسخه {نسخه}')
         self.ریشه.geometry('1450x900')
         self.ریشه.minsize(1050, 680)
@@ -858,7 +862,7 @@ class برنامه:
         self.منو.pack(side='right', fill='y')
         self.منو.pack_propagate(False)
         برچسب(self.منو, 'ناوبری اصلی', 10, رنگ['کم\u200cرنگ'], True, رنگ['پنل']).pack(anchor='e', padx=20, pady=(25, 15))
-        گزینه‌ها = [('▦   داشبورد', self.نمایش_داشبورد), ('◎   کشورها', self.نمایش_کشورها), ('▤   کارخانه\u200cها', self.نمایش_کارخانه‌ها), ('◈   بخش\u200cهای آماری', self.نمایش_بخش‌ها), ('◉   عامل\u200cهای تصمیم\u200cگیر', self.نمایش_عامل‌ها), ('▧   تاریخچه رویدادها', self.نمایش_رویدادها), ('▣   گزارش کلی جهان', self.نمایش_گزارش_جهان), ('🔬   فناوری کشورها', self.نمایش_فناوری), ('🗺   نقشه انتزاعی بازی', self.نمایش_نقشه_بازی), ('📜   نظام‌نامه بازی', self.نمایش_نظام_نامه), ('⚙   سلامت سامانه', self.نمایش_سلامت)]
+        گزینه‌ها = [('▦   داشبورد', self.نمایش_داشبورد), ('◎   کشورها', self.نمایش_کشورها), ('▤   کارخانه\u200cها', self.نمایش_کارخانه‌ها), ('◈   بخش\u200cهای آماری', self.نمایش_بخش‌ها), ('◉   عامل\u200cهای تصمیم\u200cگیر', self.نمایش_عامل‌ها), ('▧   تاریخچه رویدادها', self.نمایش_رویدادها), ('▣   گزارش کلی جهان', self.نمایش_گزارش_جهان), ('🔬   فناوری کشورها', self.نمایش_فناوری), ('🗺   نقشه تعاملی بازی', self.نمایش_نقشه_بازی), ('🌐   اطلاعات بیرونی کشورها', self.نمایش_اطلاعات_بیرونی), ('📜   نظام‌نامه بازی', self.نمایش_نظام_نامه), ('⚙   سلامت سامانه', self.نمایش_سلامت)]
         for عنوان, فرمان in گزینه‌ها:
             tk.Button(self.منو, text=عنوان, command=فرمان, bg=رنگ['پنل'], fg=رنگ['کم\u200cرنگ'], activebackground=رنگ['پنل۲'], activeforeground='white', relief='flat', bd=0, anchor='e', padx=20, pady=13, font=(فونت, 9), cursor='hand2').pack(fill='x', padx=8, pady=2)
         tk.Frame(self.منو, bg=رنگ['خط'], height=1).pack(fill='x', padx=15, pady=18)
@@ -1289,52 +1293,164 @@ class برنامه:
     def نمایش_نقشه_بازی(self):
         self.صفحه = 'نقشه'
         self.پاکسازی()
-        self.عنوان_صفحه('نقشه انتزاعی بازی', 'صفحه شبیه‌سازی روی شبکه خیالی؛ فاقد مختصات جغرافیایی، شهرها و مراکز واقعی.')
+        self.عنوان_صفحه('نقشه تعاملی بازی', 'نقشه شبکه‌ای انتزاعی کشورها؛ جایگاه‌ها جغرافیایی نیستند و برای عملیات واقعی قابل استفاده نیستند.')
         کنترل = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
         کنترل.pack(fill='x', padx=28, pady=8)
-        tk.Label(کنترل, text='شعاع اثر بازی:', bg=رنگ['پس‌زمینه'], fg=رنگ['متن']).pack(side='right')
-        شعاع = tk.IntVar(value=12)
-        tk.Scale(کنترل, from_=2, to=35, orient='horizontal', variable=شعاع, bg=رنگ['پس‌زمینه'], fg=رنگ['متن'], highlightthickness=0).pack(side='right', padx=10)
-        tk.Label(کنترل, text='سرعت انتزاعی (خانه در نوبت):', bg=رنگ['پس‌زمینه'], fg=رنگ['متن']).pack(side='right', padx=(18, 0))
-        سرعت = tk.IntVar(value=5)
-        tk.Scale(کنترل, from_=1, to=20, orient='horizontal', variable=سرعت, bg=رنگ['پس‌زمینه'], fg=رنگ['متن'], highlightthickness=0).pack(side='right', padx=10)
+        انتخاب = tk.StringVar(value='انتخاب کشور')
+        کشورها = sorted(self.جهان.کشورها)
+        if not کشورها:
+            برچسب(self.محتوا, 'کشوری برای نمایش وجود ندارد.', 11, رنگ['هشدار']).pack(pady=30)
+            return
+        فهرست = ttk.Combobox(کنترل, textvariable=انتخاب, values=کشورها, state='readonly', width=28)
+        فهرست.pack(side='right', padx=8)
+        شعاع = tk.IntVar(value=2)
+        tk.Label(کنترل, text='شعاع پوشش انتزاعی:', bg=رنگ['پس‌زمینه'], fg=رنگ['متن']).pack(side='right', padx=(12, 4))
+        tk.Scale(کنترل, from_=1, to=5, orient='horizontal', variable=شعاع, bg=رنگ['پس‌زمینه'], fg=رنگ['متن'], highlightthickness=0, length=130).pack(side='right')
+        حالت = tk.StringVar(value='انتخاب کشور')
+        دکمه(کنترل, 'انتخاب کشور', lambda: حالت.set('انتخاب کشور'), رنگ['پنل۲']).pack(side='right', padx=5)
+        دکمه(کنترل, 'استقرار سپر دفاعی', lambda: حالت.set('استقرار سپر'), رنگ['موفق']).pack(side='right', padx=5)
+        دکمه(کنترل, 'پاک‌کردن سپرهای بازی', self.پاک_کردن_پدافندهای_نقشه, رنگ['خطر']).pack(side='left', padx=5)
         قاب = tk.Frame(self.محتوا, bg=رنگ['پنل'])
         قاب.pack(fill='both', expand=True, padx=28, pady=10)
-        نقشه = tk.Canvas(قاب, bg='#10192B', highlightthickness=0, height=520)
+        نقشه = tk.Canvas(قاب, bg='#10192B', highlightthickness=0, height=540)
         نقشه.pack(fill='both', expand=True, padx=10, pady=10)
-        وضعیت = tk.Label(self.محتوا, text='برای انتخاب نقطه روی شبکه کلیک کن. فاصله و زمان فقط واحدهای قراردادی بازی هستند.', bg=رنگ['پس‌زمینه'], fg=رنگ['کم‌رنگ'])
+        وضعیت = tk.Label(self.محتوا, text='یک کشور را انتخاب کن؛ سپس در حالت استقرار سپر، روی خانه همان کشور کلیک کن.', bg=رنگ['پس‌زمینه'], fg=رنگ['کم‌رنگ'])
         وضعیت.pack(anchor='e', padx=30, pady=6)
-        مبدأ = [0.25, 0.55]
-        مقصد = [0.72, 0.35]
+        داده_نقاط = {}
+        انتخاب_شده = {'نام': None}
+        def مختصات():
+            نقشه.update_idletasks()
+            w, h = max(nقشه.winfo_width(), 650), max(nقشه.winfo_height(), 450)
+            حاشیه_بالا = 45
+            فاصله_افقی = (w - 100) / 6
+            فاصله_عمودی = max(42, (h - 90) / max(1, (len(کشورها) + 5)//6))
+            خروجی = {}
+            for i, نام in enumerate(کشورها):
+                ستون, سطر = i % 6, i // 6
+                خروجی[نام] = (50 + ستون * فاصله_افقی, حاشیه_بالا + سطر * فاصله_عمودی)
+            return خروجی, w, h
         def رسم(_=None):
             نقشه.delete('all')
-            نقشه.update_idletasks()
-            w, h = max(نقشه.winfo_width(), 500), max(نقشه.winfo_height(), 400)
-            for i in range(11):
-                x, y = i*w/10, i*h/10
-                نقشه.create_line(x, 0, x, h, fill='#26354D')
-                نقشه.create_line(0, y, w, y, fill='#26354D')
-            x0, y0 = مبدأ[0]*w, مبدأ[1]*h
-            x1, y1 = مقصد[0]*w, مقصد[1]*h
-            r = شعاع.get()/100*min(w,h)
-            نقشه.create_oval(x0-r, y0-r, x0+r, y0+r, outline='#6685FF', width=2, dash=(5,3))
-            نقشه.create_oval(x0-7, y0-7, x0+7, y0+7, fill='#25C995', outline='')
-            نقشه.create_oval(x1-7, y1-7, x1+7, y1+7, fill='#F5B94C', outline='')
-            نقشه.create_line(x0, y0, x1, y1, fill='#9EABC2', dash=(4,3), width=2)
-            نقشه.create_text(x0+12, y0-16, text='مبدأ بازی', fill='#25C995', anchor='w', font=(فونت, 9))
-            نقشه.create_text(x1+12, y1-16, text='نقطه انتخابی', fill='#F5B94C', anchor='w', font=(فونت, 9))
-            فاصله = ((مقصد[0]-مبدأ[0])**2 + (مقصد[1]-مبدأ[1])**2)**0.5*100
-            نوبت = فاصله/max(سرعت.get(), 1)
-            وضعیت.configure(text=f'فاصله قراردادی: {فاصله:.1f} خانه | زمان تقریبی بازی: {نوبت:.1f} نوبت | شعاع اثر قراردادی: {شعاع.get()} واحد')
-        def انتخاب_نقطه(event):
-            w, h = max(نقشه.winfo_width(), 1), max(نقشه.winfo_height(), 1)
-            مقصد[0] = max(0, min(1, event.x/w))
-            مقصد[1] = max(0, min(1, event.y/h))
+            نقاط, w, h = مختصات()
+            داده_نقاط.clear()
+            for i in range(7):
+                x = 25 + i * (w - 50) / 6
+                نقشه.create_line(x, 20, x, h-20, fill='#1D2B40')
+            for i in range(8):
+                y = 20 + i * (h - 40) / 7
+                نقشه.create_line(20, y, w-20, y, fill='#1D2B40')
+            for نام, (x, y) in نقاط.items():
+                داده_نقاط[نام] = (x, y)
+            for نام, (x, y, اندازه) in self.پدافندهای_نقشه.items():
+                نقشه.create_oval(x-اندازه*42, y-اندازه*42, x+اندازه*42, y+اندازه*42, fill='#25C995', stipple='gray50', outline='#25C995', width=2)
+                نقشه.create_text(x, y+24, text='پوشش دفاعی بازی', fill='#B9FFE7', font=(فونت, 8))
+            for نام, (x, y) in نقاط.items():
+                رنگ_نقطه = '#F5B94C' if نام == انتخاب_شده['نام'] else '#6685FF'
+                نقشه.create_oval(x-8, y-8, x+8, y+8, fill=رنگ_نقطه, outline='#EAF0FF', width=1)
+                نقشه.create_text(x, y+15, text=نام, fill='#F3F5FA', font=(فونت, 8), width= max(65, w/7))
+                نقشه.tag_bind('کشور_'+str(کشورها.index(نام)), '<Button-1>', lambda e, n=نام: کلیک_کشور(n))
+                نقشه.create_oval(x-13, y-13, x+13, y+13, outline='', tags=('کشور_'+str(کشورها.index(نام)),))
+            وضعیت.configure(text=f'کشورها: {len(کشورها)} | سپرهای فعال: {len(self.پدافندهای_نقشه)} | حالت: {حالت.get()} | شعاع‌ها صرفاً واحدهای قراردادی بازی هستند.')
+        def کلیک_کشور(نام):
+            if حالت.get() == 'استقرار سپر':
+                x, y = داده_نقاط[نام]
+                self.پدافندهای_نقشه[نام] = (x, y, شعاع.get())
+                انتخاب_شده['نام'] = نام
+                انتخاب.set(نام)
+                رسم()
+            else:
+                انتخاب_شده['نام'] = نام
+                انتخاب.set(نام)
+                رسم()
+        def انتخاب_از_فهرست(_=None):
+            نام = انتخاب.get()
+            if نام in داده_نقاط:
+                انتخاب_شده['نام'] = نام
+                رسم()
+        def پاک_کردن():
+            self.پدافندهای_نقشه.clear()
             رسم()
-        نقشه.bind('<Button-1>', انتخاب_نقطه)
+        self.پاک_کردن_پدافندهای_نقشه = پاک_کردن
+        نقشه.bind('<Configure>', رسم)
+        فهرست.bind('<<ComboboxSelected>>', انتخاب_از_فهرست)
+        حالت.trace_add('write', lambda *_: وضعیت.configure(text=f'حالت فعلی: {حالت.get()} | انتخاب کشور یا استقرار سپر دفاعی انتزاعی'))
         شعاع.trace_add('write', lambda *_: رسم())
-        سرعت.trace_add('write', lambda *_: رسم())
         رسم()
+
+    def نمایش_اطلاعات_بیرونی(self):
+        self.صفحه = 'اطلاعات بیرونی'
+        self.پاکسازی()
+        self.عنوان_صفحه('گزارش اطلاعات بیرونی کشورها', 'دریافت اختیاری شاخص‌های عمومی اقتصاد، جمعیت و پژوهش از منابع عمومی؛ داده‌ها تقریبی، تاریخ‌دار و وابسته به دسترس‌پذیری اینترنت هستند.')
+        کنترل = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
+        کنترل.pack(fill='x', padx=28, pady=8)
+        کشورها = sorted(self.جهان.کشورها)
+        if not کشورها:
+            برچسب(self.محتوا, 'کشوری برای بررسی وجود ندارد.', 11, رنگ['هشدار']).pack(pady=30)
+            return
+        انتخاب = tk.StringVar(value=کشورها[0])
+        فهرست = ttk.Combobox(کنترل, textvariable=انتخاب, values=کشورها, state='readonly', width=30)
+        فهرست.pack(side='right', padx=8)
+        وضعیت = برچسب(self.محتوا, 'هنوز داده‌ای دریافت نشده است.', 9, رنگ['کم‌رنگ'])
+        وضعیت.pack(anchor='e', padx=32, pady=5)
+        قاب = tk.Frame(self.محتوا, bg=رنگ['پنل'])
+        قاب.pack(fill='both', expand=True, padx=28, pady=10)
+        متن = tk.Text(قاب, bg=رنگ['پنل'], fg=رنگ['متن'], insertbackground='white', font=(فونت, 10), relief='flat', wrap='word', padx=18, pady=18, height=18)
+        اسکرول = ttk.Scrollbar(قاب, orient='vertical', command=متن.yview)
+        متن.configure(yscrollcommand=اسکرول.set)
+        اسکرول.pack(side='left', fill='y')
+        متن.pack(side='right', fill='both', expand=True)
+        متن.insert('1.0', 'برای دریافت شاخص‌های عمومی، کشور را انتخاب و روی «دریافت اطلاعات» کلیک کن.\nمنابع: REST Countries و World Bank Open Data.\nاین بخش تجهیزات، فهرست تسلیحات یا اطلاعات عملیاتی نظامی گردآوری نمی‌کند.')
+        متن.configure(state='disabled')
+        def نمایش(محتوا):
+            متن.configure(state='normal')
+            متن.delete('1.0', 'end')
+            متن.insert('1.0', محتوا)
+            متن.configure(state='disabled')
+        def دریافت():
+            نام = انتخاب.get()
+            وضعیت.configure(text=f'در حال دریافت داده‌های عمومی {نام} ...', fg=رنگ['هشدار'])
+            def کارگر():
+                try:
+                    نشانی = 'https://restcountries.com/v3.1/translation/' + تجزیه_وب.quote(نام) + '?fields=cca3,name,population,region,capital'
+                    req = درخواست_وب.Request(نشانی, headers={'User-Agent': 'Jahansaz-Game/1.0'})
+                    with درخواست_وب.urlopen(req, timeout=12) as پاسخ:
+                        کشور_وب = json.loads(پاسخ.read().decode('utf-8'))
+                    if not کشور_وب:
+                        raise ValueError('منبع عمومی کشور موردنظر را پیدا نکرد.')
+                    کد = کشور_وب[0].get('cca3')
+                    if not کد:
+                        raise ValueError('کد کشور از منبع عمومی دریافت نشد.')
+                    شاخص‌ها = [
+                        ('تولید ناخالص داخلی (دلار جاری)', 'NY.GDP.MKTP.CD'),
+                        ('هزینه پژوهش و توسعه (درصد GDP)', 'GB.XPD.RSDV.GD.ZS'),
+                        ('جمعیت ثبت‌شده در بانک جهانی', 'SP.POP.TOTL')
+                    ]
+                    خروجی = [f'گزارش عمومی کشور: {نام}', f'کد استاندارد: {کد}', f'منطقه: {کشور_وب[0].get("region", "نامشخص")}', f'جمعیت منبع کشورها: {کشور_وب[0].get("population", "نامشخص")}', '', 'شاخص‌های بانک جهانی:']
+                    for عنوان, شناسه in شاخص‌ها:
+                        url = f'https://api.worldbank.org/v2/country/{کد}/indicator/{شناسه}?format=json&mrv=5'
+                        req = درخواست_وب.Request(url, headers={'User-Agent': 'Jahansaz-Game/1.0'})
+                        with درخواست_وب.urlopen(req, timeout=12) as پاسخ:
+                            داده = json.loads(پاسخ.read().decode('utf-8'))
+                        ردیف‌ها = داده[1] if isinstance(داده, list) and len(داده) > 1 and داده[1] else []
+                        معتبر = next((ردیف for ردیف in ردیف‌ها if ردیف.get('value') is not None), None)
+                        if معتبر:
+                            خروجی.append(f'{عنوان}: {معتبر["value"]:,.2f} | سال: {معتبر["date"]}')
+                        else:
+                            خروجی.append(f'{عنوان}: داده عمومی موجود نیست')
+                    خروجی.extend(['', 'منابع:', 'https://restcountries.com/', 'https://data.worldbank.org/', '', 'توجه: آخرین سال در دسترس ممکن است برای شاخص‌ها متفاوت باشد. این اطلاعات خودکار و بدون راستی‌آزمایی مستقل هستند.'])
+                    نتیجه = '\n'.join(خروجی)
+                    self.ریشه.after(0, lambda: (نمایش(نتیجه), وضعیت.configure(text=f'دریافت اطلاعات {نام} کامل شد.', fg=رنگ['موفق'])))
+                except Exception as خطا:
+                    پیام = f'دریافت اطلاعات ناموفق بود.\n{type(خطا).__name__}: {خطا}\n\nاتصال اینترنت، محدودیت سرویس یا نبود ترجمه نام کشور را بررسی کن.'
+                    self.ریشه.after(0, lambda: (نمایش(پیام), وضعیت.configure(text='دریافت اطلاعات انجام نشد.', fg=رنگ['خطر'])))
+            threading.Thread(target=کارگر, daemon=True).start()
+        دکمه(کنترل, 'دریافت اطلاعات', دریافت, رنگ['موفق']).pack(side='right')
+        دکمه(کنترل, 'پاک‌کردن گزارش', lambda: نمایش('گزارش پاک شد.'), رنگ['پنل۲']).pack(side='left', padx=5)
+
+    def پاک_کردن_پدافندهای_نقشه(self):
+        self.پدافندهای_نقشه.clear()
+        if self.صفحه == 'نقشه':
+            self.نمایش_نقشه_بازی()
 
     def نمایش_نظام_نامه(self):
         self.صفحه = 'نظام‌نامه'
