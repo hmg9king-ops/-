@@ -231,7 +231,9 @@ class کشور:
             setattr(self, نام, عدد(getattr(self, نام)))
         self.روابط = {k: عدد(v) for k, v in self.روابط.items()}
         شاخه‌ها = ('هوایی', 'زمینی', 'دریایی', 'موشکی', 'پهپادی', 'الکترونیک و جنگال', 'هسته‌ای', 'لیزری و پیشرفته', 'فضایی')
-        self.فناوری = {نام: int(self.فناوری.get(نام, 3)) for نام in شاخه‌ها}\n        if not any(self.فناوری.values()):\n            self.فناوری = {نام: 3 for نام in شاخه‌ها}
+        self.فناوری = {نام: int(self.فناوری.get(نام, 3)) for نام in شاخه‌ها}
+        if not any(self.فناوری.values()):
+            self.فناوری = {نام: 3 for نام in شاخه‌ها}
         self.اعتبارسنجی()
 
     def اعتبارسنجی(self):
@@ -1313,14 +1315,17 @@ class برنامه:
         قاب = tk.Frame(self.محتوا, bg=رنگ['پنل'])
         قاب.pack(fill='both', expand=True, padx=28, pady=10)
         نقشه = tk.Canvas(قاب, bg='#10192B', highlightthickness=0, height=540)
-        نقشه.pack(fill='both', expand=True, padx=10, pady=10)
+        اسکرول_نقشه = ttk.Scrollbar(قاب, orient='vertical', command=نقشه.yview)
+        نقشه.configure(yscrollcommand=اسکرول_نقشه.set)
+        اسکرول_نقشه.pack(side='left', fill='y')
+        نقشه.pack(side='right', fill='both', expand=True, padx=10, pady=10)
         وضعیت = tk.Label(self.محتوا, text='یک کشور را انتخاب کن؛ سپس در حالت استقرار سپر، روی خانه همان کشور کلیک کن.', bg=رنگ['پس‌زمینه'], fg=رنگ['کم‌رنگ'])
         وضعیت.pack(anchor='e', padx=30, pady=6)
         داده_نقاط = {}
         انتخاب_شده = {'نام': None}
         def مختصات():
             نقشه.update_idletasks()
-            w, h = max(nقشه.winfo_width(), 650), max(nقشه.winfo_height(), 450)
+            w, h = max(نقشه.winfo_width(), 650), max(nقشه.winfo_height(), 450)
             حاشیه_بالا = 45
             فاصله_افقی = (w - 100) / 6
             فاصله_عمودی = max(42, (h - 90) / max(1, (len(کشورها) + 5)//6))
