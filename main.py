@@ -36,7 +36,7 @@ from collections import defaultdict, deque
 getcontext().prec = 28
 getcontext().rounding = ROUND_HALF_UP
 نام_برنامه = 'جهان\u200cساز فارسی'
-نسخه = '6.2'
+نسخه = '6.3'
 مسیر = Path('داده_جهان_نسخه_6')
 فایل_رویداد = مسیر / 'رویدادها.jsonl'
 فایل_مهر = مسیر / 'مهر.json'
@@ -882,9 +882,23 @@ class برنامه:
         شناسه_محتوا = بوم_محتوا.create_window((0, 0), window=self.محتوا, anchor='nw')
         self.محتوا.bind('<Configure>', lambda _e: بوم_محتوا.configure(scrollregion=بوم_محتوا.bbox('all')))
         بوم_محتوا.bind('<Configure>', lambda e: بوم_محتوا.itemconfigure(شناسه_محتوا, width=e.width))
-        بوم_محتوا.bind_all('<MouseWheel>', lambda e: بوم_محتوا.yview_scroll(int(-e.delta / 120), 'units'))
-        بوم_محتوا.bind_all('<Button-4>', lambda _e: بوم_محتوا.yview_scroll(-1, 'units'))
-        بوم_محتوا.bind_all('<Button-5>', lambda _e: بوم_محتوا.yview_scroll(1, 'units'))
+        def اسکرول_با_ماوس(event):
+            widget = self.ریشه.winfo_containing(event.x_root, event.y_root)
+            while widget is not None:
+                if hasattr(widget, 'yview_scroll'):
+                    if getattr(event, 'num', None) == 4:
+                        widget.yview_scroll(-1, 'units')
+                    elif getattr(event, 'num', None) == 5:
+                        widget.yview_scroll(1, 'units')
+                    elif getattr(event, 'delta', 0):
+                        widget.yview_scroll(int(-event.delta / 120) or (-1 if event.delta > 0 else 1), 'units')
+                    return 'break'
+                parent = widget.winfo_parent()
+                widget = self.ریشه.nametowidget(parent) if parent else None
+            return 'break'
+        بوم_محتوا.bind_all('<MouseWheel>', اسکرول_با_ماوس)
+        بوم_محتوا.bind_all('<Button-4>', اسکرول_با_ماوس)
+        بوم_محتوا.bind_all('<Button-5>', اسکرول_با_ماوس)
 
     def پاکسازی(self):
         for w in self.محتوا.winfo_children():
@@ -1248,31 +1262,48 @@ class برنامه:
     def نمایش_فناوری(self):
         self.صفحه = 'فناوری'
         self.پاکسازی()
-        self.عنوان_صفحه('۹ شاخه علمی کشورها', 'سطح اولیه همه کشورها ۳ از ۱۰ است؛ این مقدار صرفاً پیش‌فرض بازی است و ارزیابی واقعی کشورها نیست.')
+        self.عنوان_صفحه('۹ شاخه علمی کشورها', 'سطح پایه همه کشورها ۳ از ۱۰ است؛ این مقدار پیش‌فرض بازی است، نه ارزیابی واقعی کشورها.')
         نوار = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
         نوار.pack(fill='x', padx=28, pady=8)
-        انتخاب = tk.StringVar(value=next(iter(sorted(self.جهان.کشورها))))
-        فهرست = ttk.Combobox(نوار, textvariable=انتخاب, values=sorted(self.جهان.کشورها), state='readonly', width=32)
+        نام‌ها = sorted(self.جهان.کشورها)
+        if not نام‌ها:
+            برچسب(self.محتوا, 'کشوری برای نمایش وجود ندارد.', 11, رنگ['هشدار']).pack(pady=30)
+            return
+        انتخاب = tk.StringVar(value=نام‌ها[0])
+        فهرست = ttk.Combobox(نوار, textvariable=انتخاب, values=نام‌ها, state='readonly', width=32)
         فهرست.pack(side='right', padx=8)
         جدول = self.جدول(self.محتوا, ('شاخه علمی', 'سطح فعلی', 'مقیاس'), (300, 150, 150))
         def بارگذاری(_=None):
             جدول.delete(*جدول.get_children())
             c = self.جهان.کشورها[انتخاب.get()]
             for شاخه in شاخه‌های_علمی:
-                جدول.insert('', 'end', values=(شاخه, c.فناوری.get(شاخه, 0), '۰ تا ۱۰'))
+                جدول.insert('', 'end', values=(شاخه, c.فناوری.get(شاخه, 3), '۰ تا ۱۰'))
         def ویرایش():
             c = self.جهان.کشورها[انتخاب.get()]
             پنجره = tk.Toplevel(self.ریشه)
             پنجره.title('ویرایش سطوح فناوری')
-            پنجره.geometry('480x560')
+            پنجره.geometry('500x620')
+            پنجره.minsize(420, 420)
             پنجره.configure(bg=رنگ['پس‌زمینه'])
+            قاب = tk.Frame(پنجره, bg=رنگ['پس‌زمینه'])
+            قاب.pack(fill='both', expand=True)
+            بوم = tk.Canvas(قاب, bg=رنگ['پس‌زمینه'], highlightthickness=0)
+            اسکرول = ttk.Scrollbar(قاب, orient='vertical', command=بوم.yview)
+            بوم.configure(yscrollcommand=اسکرول.set)
+            اسکرول.pack(side='left', fill='y')
+            بوم.pack(side='right', fill='both', expand=True)
+            بدنه = tk.Frame(بوم, bg=رنگ['پس‌زمینه'])
+            شناسه = بوم.create_window((0, 0), window=بدنه, anchor='nw')
+            بدنه.bind('<Configure>', lambda _e: بوم.configure(scrollregion=بوم.bbox('all')))
+            بوم.bind('<Configure>', lambda e: بوم.itemconfigure(شناسه, width=e.width))
+            برچسب(بدنه, f'سطوح علمی کشور: {c.نام}', 13, ضخیم=True).pack(anchor='e', padx=20, pady=15)
             ورودی‌ها = {}
             for شاخه in شاخه‌های_علمی:
-                ردیف = tk.Frame(پنجره, bg=رنگ['پس‌زمینه'])
+                ردیف = tk.Frame(بدنه, bg=رنگ['پنل'])
                 ردیف.pack(fill='x', padx=18, pady=5)
-                برچسب(ردیف, شاخه, 9).pack(side='right')
-                متغیر = tk.StringVar(value=str(c.فناوری.get(شاخه, 0)))
-                tk.Entry(ردیف, textvariable=متغیر, width=8, justify='center').pack(side='left')
+                برچسب(ردیف, شاخه, 9, پس‌زمینه=رنگ['پنل']).pack(side='right', padx=12, pady=9)
+                متغیر = tk.StringVar(value=str(c.فناوری.get(شاخه, 3)))
+                tk.Entry(ردیف, textvariable=متغیر, width=8, justify='center').pack(side='left', padx=12, pady=7)
                 ورودی‌ها[شاخه] = متغیر
             def ثبت():
                 try:
@@ -1287,7 +1318,7 @@ class برنامه:
                     بارگذاری()
                 except Exception as خطا:
                     messagebox.showerror('ورودی نامعتبر', str(خطا), parent=پنجره)
-            دکمه(پنجره, 'ثبت سطوح فناوری', ثبت, رنگ['موفق']).pack(fill='x', padx=18, pady=15)
+            دکمه(بدنه, 'ثبت سطوح فناوری', ثبت, رنگ['موفق']).pack(fill='x', padx=18, pady=18)
         فهرست.bind('<<ComboboxSelected>>', بارگذاری)
         دکمه(نوار, 'ویرایش ۹ سطح', ویرایش, رنگ['اصلی']).pack(side='right')
         بارگذاری()
@@ -1295,22 +1326,29 @@ class برنامه:
     def نمایش_نقشه_بازی(self):
         self.صفحه = 'نقشه'
         self.پاکسازی()
-        self.عنوان_صفحه('نقشه تعاملی جهان', 'نقشه جغرافیایی کشورها با نام فارسی، انتخاب با کلیک، نمایش نام هنگام عبور ماوس و جست‌وجوی کشور. برای دریافت مرزها در اجرای نخست، اتصال اینترنت لازم است.')
+        self.عنوان_صفحه('نقشه آفلاین جهان', 'مرزهای ساده‌شده کشورها همراه با نام فارسی، جست‌وجو، پوشش دفاعی انتزاعی و سناریوی رقابتی؛ برای نمایش نقشه به اینترنت نیاز نیست.')
         کنترل = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
-        کنترل.pack(fill='x', padx=28, pady=8)
+        کنترل.pack(fill='x', padx=20, pady=8)
         کشورها = sorted(self.جهان.کشورها)
-        if not کشورها:
-            برچسب(self.محتوا, 'کشوری برای نمایش وجود ندارد.', 11, رنگ['هشدار']).pack(pady=30)
-            return
         جستجو = tk.StringVar()
-        ورودی = tk.Entry(کنترل, textvariable=جستجو, bg=رنگ['پنل'], fg=رنگ['متن'], insertbackground='white', relief='flat', justify='right', font=(فونت, 10), width=28)
-        ورودی.pack(side='right', padx=6, ipady=7)
-        دکمه_جستجو = دکمه(کنترل, 'جست‌وجوی کشور', lambda: جستجوی_کشور(), رنگ['اصلی'])
-        دکمه_جستجو.pack(side='right', padx=5)
-        وضعیت = tk.Label(self.محتوا, text='در حال آماده‌سازی نقشه جهان...', bg=رنگ['پس‌زمینه'], fg=رنگ['کم‌رنگ'], anchor='e')
-        وضعیت.pack(fill='x', padx=30, pady=5)
+        ورودی = tk.Entry(کنترل, textvariable=جستجو, bg=رنگ['پنل'], fg=رنگ['متن'], insertbackground='white', relief='flat', justify='right', font=(فونت, 10), width=24)
+        ورودی.pack(side='right', padx=5, ipady=7)
+        وضعیت = tk.Label(self.محتوا, text='در حال خواندن نقشه آفلاین...', bg=رنگ['پس‌زمینه'], fg=رنگ['کم‌رنگ'], anchor='e')
+        وضعیت.pack(fill='x', padx=25, pady=4)
+        نوار_ابزار = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
+        نوار_ابزار.pack(fill='x', padx=20, pady=4)
+        حالت = tk.StringVar(value='انتخاب')
+        for عنوان, مقدار, رنگ_دکمه in (
+            ('انتخاب کشور', 'انتخاب', رنگ['اصلی']),
+            ('افزودن پوشش دفاعی', 'پوشش دفاعی', رنگ['موفق']),
+            ('سناریوی رقابتی', 'سناریو', رنگ['هشدار'])
+        ):
+            tk.Radiobutton(نوار_ابزار, text=عنوان, variable=حالت, value=مقدار, bg=رنگ['پس‌زمینه'], fg=رنگ['متن'], selectcolor=رنگ['پنل۲'], activebackground=رنگ['پس‌زمینه'], activeforeground='white', font=(فونت, 9)).pack(side='right', padx=7)
+        مقیاس = tk.StringVar(value='متوسط')
+        ttk.Combobox(نوار_ابزار, textvariable=مقیاس, values=('کوچک', 'متوسط', 'بزرگ'), state='readonly', width=9).pack(side='right', padx=6)
+        دکمه(نوار_ابزار, 'پاک‌کردن پوشش‌ها', self.پاک_کردن_پدافندهای_نقشه, رنگ['پنل۲']).pack(side='left', padx=5)
         قاب = tk.Frame(self.محتوا, bg=رنگ['پنل'], highlightthickness=1, highlightbackground=رنگ['خط'])
-        قاب.pack(fill='both', expand=True, padx=28, pady=8)
+        قاب.pack(fill='both', expand=True, padx=20, pady=8)
         نقشه = tk.Canvas(قاب, bg='#10192B', highlightthickness=0, height=570)
         اسکرول_عمودی = ttk.Scrollbar(قاب, orient='vertical', command=نقشه.yview)
         اسکرول_افقی = ttk.Scrollbar(قاب, orient='horizontal', command=نقشه.xview)
@@ -1318,51 +1356,103 @@ class برنامه:
         اسکرول_عمودی.pack(side='left', fill='y')
         اسکرول_افقی.pack(side='bottom', fill='x')
         نقشه.pack(side='right', fill='both', expand=True)
-        عرض_نقشه, ارتفاع_نقشه = 1200, 600
+        عرض_نقشه, ارتفاع_نقشه = 1600, 800
         انتخاب_شده = {'نام': None}
-        نام_کشورها = {}
-        شکل‌ها = {}
-        داده_نقشه = {'آماده': False, 'ویژگی‌ها': []}
-        برچسب_شناور = {'شناسه': None}
+        ویژگی‌ها = []
+        نام_نقشه = {}
+        مرکزها = {}
+        وضعیت_سناریو = {'مبدأ': None}
+        شعاع_نمایشی = {'کوچک': 34, 'متوسط': 52, 'بزرگ': 72}
 
         def نرمال(متن):
-            return نرمال_جست‌وجو(متن).replace('ة', 'ه').replace('أ', 'ا').replace('إ', 'ا')
+            return نرمال_جست‌وجو(متن).replace('ة', 'ه').replace('أ', 'ا').replace('إ', 'ا').replace('ؤ', 'و')
 
-        def مختصات_نقشه(طول, عرض):
+        def مختصات_نقشه(طول، عرض):
             x = (float(طول) + 180.0) / 360.0 * عرض_نقشه
             y = (90.0 - float(عرض)) / 180.0 * ارتفاع_نقشه
             return x, y
 
+        def یافتن_کشور(نام):
+            کلید = نرمال(نام)
+            return next((x for x in کشورها if nرمال_نام(x) == کلید), None)
+
+        def nرمال_نام(نام):
+            return نرمال(نام)
+
         def نمایش_نام(نام):
-            وضعیت.configure(text=f'کشور: {نام}', fg=رنگ['موفق'])
+            وضعیت.configure(text=f'کشور: {نام} | برای انتخاب، روی کشور کلیک کن.', fg=رنگ['موفق'])
+
+        def مرکز_ویژگی(ویژگی):
+            نقاط = [نقطه for حلقه in ویژگی['rings'] for نقطه in حلقه]
+            if not نقاط:
+                return (0, 0)
+            طول = sum(p[0] for p in نقاط) / len(نقاط)
+            عرض = sum(p[1] for p in نقاط) / len(نقاط)
+            return مختصات_نقشه(طول, عرض)
+
+        def ثبت_رویداد(نوع, داده):
+            try:
+                self.جهان.تاریخچه.ثبت(نوع, داده, 'راوی')
+                self.جهان.ذخیره()
+            except Exception as خطا:
+                messagebox.showwarning('ثبت رویداد', f'رویداد در حافظه جاری نمایش داده شد، اما ذخیره نشد: {خطا}')
 
         def انتخاب(نام):
-            if نام not in کشورها:
-                وضعیت.configure(text=f'{نام} روی نقشه است، اما هنوز در جهان بازی ثبت نشده است.', fg=رنگ['هشدار'])
+            انتخاب_شده['نام'] = نام
+            if حالت.get() == 'پوشش دفاعی':
+                نام_جهان = یافتن_کشور(نام)
+                if not نام_جهان:
+                    وضعیت.configure(text=f'{نام} روی نقشه است، اما در جهان فعلی بازی ثبت نشده است.', fg=رنگ['هشدار'])
+                    return
+                اندازه = شعاع_نمایشی.get(مقیاس.get(), 52)
+                self.پدافندهای_نقشه.setdefault(نام_جهان, []).append({'radius': اندازه, 'display': مقیاس.get()})
+                ثبت_رویداد('افزودن پوشش دفاعی بازی', {'کشور': نام_جهان, 'سطح_نمایشی': مقیاس.get()})
+                وضعیت.configure(text=f'پوشش دفاعی نمایشی در {نام_جهان} ثبت شد؛ اندازه فقط مقیاس گرافیکی بازی است.', fg=رنگ['موفق'])
+                رسم_نقشه()
+                return
+            if حالت.get() == 'سناریو':
+                نام_جهان = یافتن_کشور(نام)
+                if not نام_جهان:
+                    وضعیت.configure(text=f'{نام} در جهان فعلی بازی ثبت نشده است.', fg=رنگ['هشدار'])
+                    return
+                if وضعیت_سناریو['مبدأ'] is None:
+                    وضعیت_سناریو['مبدأ'] = نام_جهان
+                    وضعیت.configure(text=f'کشور اول سناریو: {نام_جهان}؛ حالا کشور دوم را انتخاب کن.', fg=رنگ['هشدار'])
+                    رسم_نقشه()
+                    return
+                مبدأ = وضعیت_سناریو['مبدأ']
+                مقصد = نام_جهان
+                if مقصد == مبدأ:
+                    وضعیت.configure(text='برای سناریو، دو کشور متفاوت انتخاب کن.', fg=رنگ['هشدار'])
+                    return
+                if messagebox.askyesno('ثبت سناریوی رقابتی', f'سناریوی انتزاعی بین «{مبدأ}» و «{مقصد}» ثبت شود؟'):
+                    ثبت_رویداد('ثبت سناریوی رقابتی', {'کشور_اول': مبدأ, 'کشور_دوم': مقصد, 'نوع': 'محاسبه انتزاعی بازی'})
+                    وضعیت.configure(text=f'سناریوی رقابتی {مبدأ} و {مقصد} در تاریخچه ثبت شد؛ هیچ هدف‌گیری یا محاسبه عملیاتی انجام نشد.', fg=رنگ['موفق'])
+                وضعیت_سناریو['مبدأ'] = None
+                رسم_نقشه()
                 return
             انتخاب_شده['نام'] = نام
-            ورودی.delete(0, 'end')
-            ورودی.insert(0, نام)
-            رسم_نقشه()
             وضعیت.configure(text=f'کشور انتخاب‌شده: {نام}', fg=رنگ['موفق'])
+            رسم_نقشه()
 
         def جستجوی_کشور():
             عبارت = نرمال(جستجو.get())
             if not عبارت:
                 وضعیت.configure(text='نام کشور را برای جست‌وجو وارد کن.', fg=رنگ['هشدار'])
                 return
-            نام = next((x for x in کشورها if عبارت in نرمال(x) or nرمال_نام_نقشه(x, عبارت)), None)
-            if نام:
-                انتخاب(نام)
-                return
-            نام_نقشه = next((v for v in نام_کشورها.values() if عبارت in nرمال(v)), None)
-            if نام_نقشه:
-                انتخاب(نام_نقشه)
-            else:
+            ویژگی = next((v for v in ویژگی‌ها if عبارت in nرمال_نام(v['name'])), None)
+            if not ویژگی:
+                نام_جهان = next((x for x in کشورها if عبارت in nرمال_نام(x)), None)
+                ویژگی = next((v for v in ویژگی‌ها if یافتن_کشور(v['name']) == نام_جهان), None) if نام_جهان else None
+            if not ویژگی:
                 وضعیت.configure(text='کشوری با این نام پیدا نشد.', fg=رنگ['هشدار'])
-
-        def nرمال_نام_نقشه(نام, عبارت):
-            return عبارت in نرمال(نام_کشورها.get(نام, ''))
+                return
+            انتخاب_شده['نام'] = ویژگی['name']
+            cx, cy = مرکزها.get(ویژگی['name'], (عرض_نقشه/2, ارتفاع_نقشه/2))
+            نقشه.xview_moveto(max(0, min(1, (cx - نقشه.winfo_width()/2) / عرض_نقشه)))
+            نقشه.yview_moveto(max(0, min(1, (cy - نقشه.winfo_height()/2) / ارتفاع_نقشه)))
+            رسم_نقشه()
+            وضعیت.configure(text=f'کشور پیدا شد: {ویژگی["name"]}', fg=رنگ['موفق'])
 
         def رسم_نقشه():
             نقشه.delete('all')
@@ -1373,73 +1463,58 @@ class برنامه:
             for عرض in range(-60, 91, 30):
                 _, y = مختصات_نقشه(0, عرض)
                 نقشه.create_line(0, y, عرض_نقشه, y, fill='#1D2B40', dash=(2, 5))
-            for ویژگی in داده_نقشه['ویژگی‌ها']:
-                شناسه = ویژگی['شناسه']
-                نام = ویژگی['نام']
+            for ویژگی in ویژگی‌ها:
+                نام = ویژگی['name']
+                شناسه = ویژگی['id']
                 انتخاب_فعلی = نام == انتخاب_شده['نام']
-                پرشدگی = '#D5A93B' if انتخاب_فعلی else '#29425B'
-                خط = '#FFE08A' if انتخاب_فعلی else '#7793AA'
-                for حلقه in ویژگی['چندضلعی‌ها']:
+                fill = '#D5A93B' if انتخاب_فعلی else '#29425B'
+                outline = '#FFE08A' if انتخاب_فعلی else '#7793AA'
+                tag = f'country_{شناسه}'
+                for حلقه in ویژگی['rings']:
                     نقاط = []
                     for طول, عرض in حلقه:
                         x, y = مختصات_نقشه(طول, عرض)
                         نقاط.extend((x, y))
                     if len(نقاط) >= 6:
-                        شناسه_شکل = نقشه.create_polygon(*نقاط, fill=پرشدگی, outline=خط, width=1, tags=(f'کشور_{شناسه}',))
-                        شکل‌ها.setdefault(نام, []).append(شناسه_شکل)
-                نقشه.tag_bind(f'کشور_{شناسه}', '<Enter>', lambda _e, n=نام: نمایش_نام(n))
-                نقشه.tag_bind(f'کشور_{شناسه}', '<Button-1>', lambda _e, n=نام: انتخاب(n))
-            نقشه.create_text(عرض_نقشه-12, ارتفاع_نقشه-12, text='جهان‌ساز فارسی | نقشه نمایشی', fill='#9EABC2', anchor='se', font=(فونت, 8))
-            if انتخاب_شده['نام']:
-                وضعیت.configure(text=f'کشور انتخاب‌شده: {انتخاب_شده["نام"]}', fg=رنگ['موفق'])
+                        نقشه.create_polygon(*نقاط, fill=fill, outline=outline, width=1, tags=(tag,))
+                نقشه.tag_bind(tag, '<Enter>', lambda _e, n=نام: نمایش_نام(n))
+                نقشه.tag_bind(tag, '<Button-1>', lambda _e, n=نام: انتخاب(n))
+                if انتخاب_فعلی:
+                    نقشه.tag_raise(tag)
+            for نام, فهرست_پوشش in self.پدافندهای_نقشه.items():
+                ویژگی = next((v for v in ویژگی‌ها if یافتن_کشور(v['name']) == نام), None)
+                if not ویژگی:
+                    continue
+                cx, cy = مرکزها.get(ویژگی['name'], (0, 0))
+                for پوشش in فهرست_پوشش:
+                    r = پوشش['radius']
+                    نقشه.create_oval(cx-r, cy-r, cx+r, cy+r, outline='#36D6A5', width=2, dash=(6, 3), tags=('coverage',))
+                    نقشه.create_oval(cx-5, cy-5, cx+5, cy+5, fill='#36D6A5', outline='')
+                    نقشه.create_text(cx, cy-r-10, text='پوشش دفاعی بازی', fill='#8AF0CE', font=(فونت, 8))
+            نقشه.create_text(عرض_نقشه-12, ارتفاع_نقشه-12, text='جهان‌ساز فارسی | داده نقشه آفلاین Natural Earth', fill='#9EABC2', anchor='se', font=(فونت, 8))
 
-        def دریافت_نقشه():
+        def بارگذاری_آفلاین():
             try:
-                نشانی_مرزها = 'https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson'
-                req = درخواست_وب.Request(نشانی_مرزها, headers={'User-Agent': 'Jahansaz-Game/1.0'})
-                with درخواست_وب.urlopen(req, timeout=25) as پاسخ:
-                    geo = json.loads(پاسخ.read().decode('utf-8'))
-                نشانی_نام‌ها = 'https://restcountries.com/v3.1/all?fields=cca3,name,translations'
-                req = درخواست_وب.Request(نشانی_نام‌ها, headers={'User-Agent': 'Jahansaz-Game/1.0'})
-                with درخواست_وب.urlopen(req, timeout=25) as پاسخ:
-                    کشورها_وب = json.loads(پاسخ.read().decode('utf-8'))
-                فارسی_با_کد = {}
-                for مورد in کشورها_وب:
-                    کد = مورد.get('cca3')
-                    ترجمه = مورد.get('translations', {}).get('fas', {}).get('common')
-                    نام_انگلیسی = مورد.get('name', {}).get('common')
-                    if کد:
-                        فارسی_با_کد[کد] = ترجمه or نام_انگلیسی or کد
-                ویژگی‌ها = []
-                for i, ویژگی in enumerate(geo.get('features', [])):
-                    ویژگی_ها = ویژگی.get('properties') or {}
-                    کد = (ویژگی_ها.get('ISO_A3') or ویژگی_ها.get('ADM0_A3') or ویژگی_ها.get('iso_a3') or '').upper()
-                    نام = فارسی_با_کد.get(کد) or ویژگی_ها.get('ADMIN') or ویژگی_ها.get('name') or 'نامشخص'
-                    هندسه = ویژگی.get('geometry') or {}
-                    مختصات = هندسه.get('coordinates') or []
-                    چندضلعی‌ها = []
-                    if هندسه.get('type') == 'Polygon':
-                        چندضلعی‌ها = [مختصات[0]] if مختصات else []
-                    elif هندسه.get('type') == 'MultiPolygon':
-                        چندضلعی‌ها = [چندضلعی[0] for چندضلعی in مختصات if چندضلعی]
-                    if چندضلعی‌ها:
-                        ویژگی‌ها.append({'شناسه': i, 'نام': نام, 'چندضلعی‌ها': چندضلعی‌ها})
+                مسیر_نقشه = Path(__file__).resolve().parent / 'data' / 'world_map_fa.json'
+                with مسیر_نقشه.open('r', encoding='utf-8') as f:
+                    داده = json.load(f)
+                ویژگی‌ها.clear()
+                for مورد in داده.get('features', []):
+                    if مورد.get('rings'):
+                        ویژگی‌ها.append({'id': مورد.get('id', len(ویژگی‌ها)), 'name': مورد.get('name', 'نامشخص'), 'rings': مورد['rings']})
                 if not ویژگی‌ها:
-                    raise ValueError('داده مرزهای جغرافیایی قابل استفاده نبود.')
-                def آماده():
-                    داده_نقشه['ویژگی‌ها'] = ویژگی‌ها
-                    داده_نقشه['آماده'] = True
-                    نام_کشورها.update({نام: نام for نام in کشورها})
-                    رسم_نقشه()
-                    وضعیت.configure(text=f'نقشه آماده است | کشورها و قلمروهای ترسیم‌شده: {len(ویژگی‌ها)} | برای دیدن نام فارسی، نشانگر را روی کشور ببر.', fg=رنگ['موفق'])
-                self.ریشه.after(0, آماده)
+                    raise ValueError('فایل نقشه فاقد مرزهای قابل نمایش است.')
+                نام_نقشه.update({v['name']: v['name'] for v in ویژگی‌ها})
+                for ویژگی in ویژگی‌ها:
+                    مرکزها[ویژگی['name']] = مرکز_ویژگی(ویژگی)
+                رسم_نقشه()
+                وضعیت.configure(text=f'نقشه آفلاین آماده است | {len(ویژگی‌ها)} کشور و قلمرو | نام فارسی با عبور ماوس نمایش داده می‌شود.', fg=رنگ['موفق'])
             except Exception as خطا:
-                پیام = f'بارگذاری نقشه ناموفق بود: {type(خطا).__name__}: {خطا}\nاتصال اینترنت را بررسی کن. سایر بخش‌های برنامه بدون نقشه هم قابل استفاده‌اند.'
-                self.ریشه.after(0, lambda: وضعیت.configure(text=پیام, fg=رنگ['خطر']))
+                وضعیت.configure(text=f'خواندن نقشه آفلاین ناموفق بود: {type(خطا).__name__}: {خطا} | فایل data/world_map_fa.json را کنار برنامه نگه دار.', fg=رنگ['خطر'])
 
-        دکمه_جستجو.configure(command=جستجوی_کشور)
+        دکمه(کنترل, 'جست‌وجوی کشور', جستجوی_کشور, رنگ['اصلی']).pack(side='right', padx=5)
         ورودی.bind('<Return>', lambda _e: جستجوی_کشور())
-        self.ریشه.after(150, lambda: threading.Thread(target=دریافت_نقشه, daemon=True).start())
+        بارگذاری_آفلاین()
 
     def نمایش_اطلاعات_بیرونی(self):
         self.صفحه = 'اطلاعات بیرونی'
