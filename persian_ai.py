@@ -1,132 +1,240 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""دستیار فارسی آفلاین؛ نمونه‌ای سبک و قابل‌گسترش با کتابخانه‌های استاندارد پایتون."""
+"""
+دستیار هوشمند فارسی مبتنی بر مدل زبانی
+تمام منطق برنامه در همین فایل است.
+
+نصب:
+    python -m pip install --upgrade torch transformers
+
+اجرا:
+    python persian_ai.py
+
+مدل پیش‌فرض: Qwen/Qwen2.5-0.5B-Instruct
+در اولین اجرا، مدل از اینترنت دریافت و در حافظهٔ محلی کش می‌شود.
+برای انتخاب مدل دیگر:
+    PERSIAN_AI_MODEL=Qwen/Qwen2.5-1.5B-Instruct python persian_ai.py
+"""
 
 from __future__ import annotations
 
 import json
-import re
-import unicodedata
-from difflib import SequenceMatcher
+import os
+import sys
+import time
 from pathlib import Path
+from datetime import datetime
+from typing import Dict, List
 
-ROOT = Path(__file__).resolve().parent
-MEMORY_FILE = ROOT / "data" / "ai_memory.json"
+MODEL_NAME = os.getenv("PERSIAN_AI_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+MAX_HISTORY_MESSAGES = 12
+MAX_NEW_TOKENS = 384
+TEMPERATURE = 0.7
+TOP_P = 0.9
+CHAT_DIR = Path.home() / ".persian_ai"
 
-KNOWLEDGE = {
-    "سلام": "سلام! خوش آمدی. چطور می‌توانم کمکت کنم؟",
-    "خوبی": "ممنون، آماده‌ام کمکت کنم. تو چطوری؟",
-    "اسمت چیه": "من دستیار فارسی هستم؛ یک برنامهٔ ساده و آفلاین که با پایتون نوشته شده است.",
-    "چه کارهایی بلدی": "فعلاً گفت‌وگوی ساده، پاسخ به پرسش‌های پرتکرار و یادگیری پاسخ‌هایی را که به من آموزش می‌دهی بلدم.",
-    "پایتون چیست": "پایتون یک زبان برنامه‌نویسی خوانا و چندمنظوره است که برای وب، داده، اتوماسیون و هوش مصنوعی استفاده می‌شود.",
-    "هوش مصنوعی چیست": "هوش مصنوعی شاخه‌ای از علوم رایانه است که سامانه‌هایی برای انجام وظایف نیازمند توانایی‌هایی مانند تشخیص الگو و فهم زبان می‌سازد.",
-    "خداحافظ": "خداحافظ! هر وقت خواستی می‌توانی دوباره گفت‌وگو را شروع کنی.",
-}
+SYSTEM_PROMPT = """تو یک دستیار هوشمند و مفید هستی که به زبان فارسی معیار و روان پاسخ می‌دهد.
+- پاسخ‌ها را تا حد امکان فارسی، روشن، دقیق و مودبانه بنویس.
+- اگر اصطلاح تخصصی لازم است، معادل انگلیسی آن را نیز در صورت نیاز ذکر کن.
+- اگر پاسخ را نمی‌دانی، صادقانه بگو و اطلاعات ساختگی را واقعیت جلوه نده.
+- برای موضوعات پیچیده، پاسخ را مرحله‌بندی کن و مثال کوتاه ارائه بده.
+- اگر درخواست مبهم است، یک سؤال روشن‌کننده بپرس.
+- اطلاعات شخصی یا محرمانهٔ کاربر را درخواست نکن.
+"""
+
+def normalize_fa(text: str) -> str:
+    """یکسان‌سازی چند نویسهٔ رایج عربی و فارسی."""
+    return (
+        str(text).replace("ي", "ی").replace("ى", "ی")
+        .replace("ك", "ک").replace("\u0640", "")
+        .replace("\u200f", "").replace("\u200e", "").strip()
+    )
 
 
-def normalize(text: str) -> str:
-    """یکسان‌سازی شکل‌های رایج حروف و فاصله‌ها در متن فارسی."""
-    text = unicodedata.normalize("NFKC", str(text)).casefold()
-    text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک")
-    text = text.replace("\u200c", " ")
-    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
-    return " ".join(text.split())
+def choose_device(torch):
+    if torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
-class PersianAssistant:
-    def __init__(self, memory_file: Path = MEMORY_FILE):
-        self.memory_file = Path(memory_file)
-        self.memory = {}
-        self.load_memory()
+class PersianAI:
+    """رابط ساده برای بارگذاری مدل، نگهداری تاریخچه و تولید پاسخ فارسی."""
 
-    def load_memory(self) -> None:
-        if not self.memory_file.exists():
-            return
+    def __init__(self, model_name: str = MODEL_NAME):
+        self.model_name = model_name
+        self.messages: List[Dict[str, str]] = []
+        self.torch = None
+        self.tokenizer = None
+        self.model = None
+        self.device = "cpu"
+
+    def load(self) -> None:
+        print("\nدر حال آماده‌سازی دستیار فارسی...")
+        print(f"مدل انتخاب‌شده: {self.model_name}")
         try:
-            data = json.loads(self.memory_file.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                self.memory = {
-                    normalize(question): str(answer)
-                    for question, answer in data.items()
-                    if normalize(question) and isinstance(answer, str)
-                }
-        except (OSError, json.JSONDecodeError):
-            # فایل خراب یا غیرقابل‌خواندن نباید اجرای دستیار را متوقف کند.
-            self.memory = {}
+            import torch
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+        except ImportError as exc:
+            raise RuntimeError(
+                "کتابخانه‌های لازم نصب نیستند. این دستور را اجرا کن:\n"
+                "python -m pip install --upgrade torch transformers"
+            ) from exc
 
-    def save_memory(self) -> None:
-        self.memory_file.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.memory_file.with_suffix(".tmp")
-        temporary.write_text(
-            json.dumps(self.memory, ensure_ascii=False, indent=2),
+        self.torch = torch
+        self.device = choose_device(torch)
+        print(f"پردازنده: {self.device}")
+        print("اگر اولین اجراست، دریافت مدل به اتصال اینترنت نیاز دارد.")
+
+        try:
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                self.model_name,
+                trust_remote_code=False,
+            )
+            dtype = torch.float16 if self.device == "cuda" else torch.float32
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.model_name,
+                torch_dtype=dtype,
+                low_cpu_mem_usage=True,
+                trust_remote_code=False,
+            )
+            self.model.to(self.device)
+            self.model.eval()
+        except Exception as exc:
+            raise RuntimeError(
+                "بارگذاری مدل انجام نشد. اتصال اینترنت، فضای ذخیره‌سازی، "
+                "حافظهٔ دستگاه و نام مدل را بررسی کن.\n"
+                f"جزئیات فنی: {exc}"
+            ) from exc
+
+        print("دستیار آماده است. پیام خود را بنویس. برای راهنما /help را وارد کن.\n")
+
+    def _trim_history(self) -> None:
+        if len(self.messages) > MAX_HISTORY_MESSAGES:
+            self.messages = self.messages[-MAX_HISTORY_MESSAGES:]
+
+    def reply(self, user_text: str) -> str:
+        user_text = normalize_fa(user_text)
+        self.messages.append({"role": "user", "content": user_text})
+        self._trim_history()
+
+        conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
+        conversation.extend(self.messages)
+
+        try:
+            prompt = self.tokenizer.apply_chat_template(
+                conversation,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            inputs = self.tokenizer(prompt, return_tensors="pt")
+            inputs = {key: value.to(self.device) for key, value in inputs.items()}
+
+            with self.torch.inference_mode():
+                output = self.model.generate(
+                    **inputs,
+                    max_new_tokens=MAX_NEW_TOKENS,
+                    do_sample=True,
+                    temperature=TEMPERATURE,
+                    top_p=TOP_P,
+                    repetition_penalty=1.08,
+                    pad_token_id=self.tokenizer.eos_token_id,
+                    eos_token_id=self.tokenizer.eos_token_id,
+                )
+
+            new_tokens = output[0][inputs["input_ids"].shape[1]:]
+            answer = self.tokenizer.decode(
+                new_tokens, skip_special_tokens=True
+            ).strip()
+            if not answer:
+                answer = "متأسفم، نتوانستم پاسخ مناسبی تولید کنم. لطفاً دوباره بپرس."
+
+            self.messages.append({"role": "assistant", "content": answer})
+            self._trim_history()
+            return answer
+        except Exception:
+            if self.messages and self.messages[-1].get("role") == "user":
+                self.messages.pop()
+            raise
+
+    def reset(self) -> None:
+        self.messages.clear()
+        print("تاریخچهٔ همین گفت‌وگو پاک شد.")
+
+    def save_chat(self) -> Path:
+        CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = CHAT_DIR / f"conversation_{stamp}.json"
+        data = {
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "model": self.model_name,
+            "messages": self.messages,
+        }
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        temporary.replace(self.memory_file)
+        return path
 
-    def teach(self, question: str, answer: str) -> str:
-        question_key = normalize(question)
-        answer = answer.strip()
-        if len(question_key) < 2 or not answer:
-            return "پرسش و پاسخ نباید خالی باشند."
-        self.memory[question_key] = answer
-        self.save_memory()
-        return "یاد گرفتم! از این به بعد برای این پرسش از پاسخ تو استفاده می‌کنم."
 
-    def answer(self, text: str) -> str:
-        query = normalize(text)
-        if not query:
-            return "لطفاً یک جمله یا پرسش بنویس."
-
-        if query in self.memory:
-            return self.memory[query]
-        if query in KNOWLEDGE:
-            return KNOWLEDGE[query]
-
-        candidates = list(self.memory.items()) + [
-            (normalize(question), answer) for question, answer in KNOWLEDGE.items()
-        ]
-        best_question, best_answer, best_score = "", "", 0.0
-        for question, answer in candidates:
-            score = SequenceMatcher(None, query, question).ratio()
-            if score > best_score:
-                best_question, best_answer, best_score = question, answer, score
-
-        if best_score >= 0.72:
-            return best_answer
-        return (
-            "هنوز پاسخ این پرسش را نمی‌دانم. می‌توانی این‌طور به من یاد بدهی:\n"
-            "یاد بگیر: پرسش => پاسخ"
-        )
+def print_help() -> None:
+    print(
+        "\nدستورهای قابل استفاده:\n"
+        "  /help   نمایش این راهنما\n"
+        "  /reset  پاک کردن تاریخچهٔ گفت‌وگوی جاری\n"
+        "  /save   ذخیرهٔ مکالمه در پوشهٔ خانگی\n"
+        "  /exit   خروج از برنامه\n"
+    )
 
 
 def main() -> None:
-    assistant = PersianAssistant()
-    print("دستیار فارسی آماده است. برای راهنما «کمک» و برای پایان «خروج» را بنویس.")
+    print("=" * 52)
+    print("             دستیار هوشمند فارسی")
+    print("=" * 52)
+    assistant = PersianAI()
+
+    try:
+        assistant.load()
+    except RuntimeError as exc:
+        print(f"\nخطا: {exc}")
+        sys.exit(1)
+
+    print_help()
     while True:
         try:
-            user_text = input("\nشما: ").strip()
-        except (EOFError, KeyboardInterrupt):
+            user_text = input("شما: ").strip()
+        except (KeyboardInterrupt, EOFError):
             print("\nدستیار: خداحافظ!")
             break
 
-        command = normalize(user_text)
-        if command in {"خروج", "تمام", "exit", "quit"}:
+        if not user_text:
+            continue
+
+        command = user_text.lower()
+        if command in {"/exit", "/quit", "خروج"}:
             print("دستیار: خداحافظ!")
             break
-        if command in {"کمک", "راهنما", "help"}:
-            print(
-                "دستیار: برای گفت‌وگو پیام بنویس.\n"
-                "برای آموزش پاسخ جدید:\n"
-                "یاد بگیر: پایتون چیست؟ => پایتون یک زبان برنامه‌نویسی است."
-            )
+        if command == "/help":
+            print_help()
+            continue
+        if command == "/reset":
+            assistant.reset()
+            continue
+        if command == "/save":
+            try:
+                print(f"گفت‌وگو ذخیره شد: {assistant.save_chat()}")
+            except OSError as exc:
+                print(f"ذخیره‌سازی ناموفق بود: {exc}")
             continue
 
-        teach_match = re.match(r"^\s*یاد\s*بگیر\s*:\s*(.*?)\s*=>\s*(.*?)\s*$", user_text)
-        if teach_match:
-            print("دستیار:", assistant.teach(*teach_match.groups()))
-            continue
-
-        print("دستیار:", assistant.answer(user_text))
+        started = time.time()
+        print("\nدستیار: ", end="", flush=True)
+        try:
+            print(assistant.reply(user_text))
+            print(f"\n[زمان پاسخ: {time.time() - started:.1f} ثانیه]\n")
+        except Exception as exc:
+            print(f"\nخطا در تولید پاسخ: {exc}\n")
 
 
 if __name__ == "__main__":
