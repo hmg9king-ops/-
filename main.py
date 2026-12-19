@@ -228,7 +228,7 @@ class کشور:
             setattr(self, نام, عدد(getattr(self, نام)))
         self.روابط = {k: عدد(v) for k, v in self.روابط.items()}
         شاخه‌ها = ('هوایی', 'زمینی', 'دریایی', 'موشکی', 'پهپادی', 'الکترونیک و جنگال', 'هسته‌ای', 'لیزری و پیشرفته', 'فضایی')
-        self.فناوری = {نام: int(self.فناوری.get(نام, 0)) for نام in شاخه‌ها}
+        self.فناوری = {نام: int(self.فناوری.get(نام, 3)) for نام in شاخه‌ها}
         self.اعتبارسنجی()
 
     def اعتبارسنجی(self):
@@ -865,8 +865,20 @@ class برنامه:
         دکمه(self.منو, '＋  ساخت کشور سفارشی', self.ساخت_کشور, رنگ['اصلی']).pack(fill='x', padx=14, pady=5)
         دکمه(self.منو, '▶  اجرای یک دوره', self.اجرای_دوره, رنگ['موفق']).pack(fill='x', padx=14, pady=5)
         دکمه(self.منو, 'ذخیره جهان', self.ذخیره_جهان, رنگ['پنل۲']).pack(fill='x', padx=14, pady=5)
-        self.محتوا = tk.Frame(بدنه, bg=رنگ['پس\u200cزمینه'])
-        self.محتوا.pack(side='left', fill='both', expand=True)
+        قاب_محتوا = tk.Frame(بدنه, bg=رنگ['پس\u200cزمینه'])
+        قاب_محتوا.pack(side='left', fill='both', expand=True)
+        بوم_محتوا = tk.Canvas(قاب_محتوا, bg=رنگ['پس\u200cزمینه'], highlightthickness=0)
+        اسکرول_محتوا = ttk.Scrollbar(قاب_محتوا, orient='vertical', command=بوم_محتوا.yview)
+        بوم_محتوا.configure(yscrollcommand=اسکرول_محتوا.set)
+        اسکرول_محتوا.pack(side='left', fill='y')
+        بوم_محتوا.pack(side='right', fill='both', expand=True)
+        self.محتوا = tk.Frame(بوم_محتوا, bg=رنگ['پس\u200cزمینه'])
+        شناسه_محتوا = بوم_محتوا.create_window((0, 0), window=self.محتوا, anchor='nw')
+        self.محتوا.bind('<Configure>', lambda _e: بوم_محتوا.configure(scrollregion=بوم_محتوا.bbox('all')))
+        بوم_محتوا.bind('<Configure>', lambda e: بوم_محتوا.itemconfigure(شناسه_محتوا, width=e.width))
+        بوم_محتوا.bind_all('<MouseWheel>', lambda e: بوم_محتوا.yview_scroll(int(-e.delta / 120), 'units'))
+        بوم_محتوا.bind_all('<Button-4>', lambda _e: بوم_محتوا.yview_scroll(-1, 'units'))
+        بوم_محتوا.bind_all('<Button-5>', lambda _e: بوم_محتوا.yview_scroll(1, 'units'))
 
     def پاکسازی(self):
         for w in self.محتوا.winfo_children():
@@ -1230,7 +1242,7 @@ class برنامه:
     def نمایش_فناوری(self):
         self.صفحه = 'فناوری'
         self.پاکسازی()
-        self.عنوان_صفحه('۹ شاخه علمی کشورها', 'سطح هر شاخه از ۰ تا ۱۰ است؛ صفر مقدار پیش‌فرض بازی است و به‌معنای ارزیابی واقعی کشور نیست.')
+        self.عنوان_صفحه('۹ شاخه علمی کشورها', 'سطح اولیه همه کشورها ۳ از ۱۰ است؛ این مقدار صرفاً پیش‌فرض بازی است و ارزیابی واقعی کشورها نیست.')
         نوار = tk.Frame(self.محتوا, bg=رنگ['پس‌زمینه'])
         نوار.pack(fill='x', padx=28, pady=8)
         انتخاب = tk.StringVar(value=next(iter(sorted(self.جهان.کشورها))))
