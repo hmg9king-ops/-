@@ -24,6 +24,31 @@ CATEGORIES = {
 
 # المان‌های سفارشی در کنار بخش‌های پیش‌فرض نگهداری می‌شوند.
 CUSTOM_ELEMENTS_FILE = Path(__file__).with_name("custom_elements.json")
+CUSTOM_ELEMENT_DETAILS_FILE = Path(__file__).with_name("custom_element_details.json")
+ELEMENT_DETAILS: Dict[str, dict] = {}
+
+
+def load_element_details() -> None:
+    """بارگذاری ویژگی‌ها و رفتار المان‌های سفارشی."""
+    try:
+        data = json.loads(CUSTOM_ELEMENT_DETAILS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            ELEMENT_DETAILS.update({
+                key: value for key, value in data.items()
+                if isinstance(key, str) and isinstance(value, dict)
+            })
+    except (OSError, json.JSONDecodeError):
+        pass
+
+
+def save_element_details() -> None:
+    CUSTOM_ELEMENT_DETAILS_FILE.write_text(
+        json.dumps(ELEMENT_DETAILS, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+load_element_details()
 
 
 def load_custom_elements() -> None:
@@ -181,6 +206,23 @@ def calculate_country(
 
     revenue = int(country.gdp * 2.2)
     country.treasury += revenue
+
+    # المان‌های سفارشی اقتصادی، متناسب با بودجهٔ تخصیص‌یافته سود ایجاد می‌کنند.
+    custom_profit = 0.0
+    for key, amount in allocations.items():
+        details = ELEMENT_DETAILS.get(key, {})
+        element_type = str(details.get("type", "")).strip().lower()
+        if element_type in {"اقتصادی", "economic"}:
+            try:
+                profit_rate = max(0.0, min(100.0, float(details.get("profit_percent", 0))))
+            except (TypeError, ValueError):
+                profit_rate = 0.0
+            custom_profit += amount * profit_rate / 100.0
+    if custom_profit:
+        profit = int(custom_profit)
+        country.treasury += profit
+        notes.append(f"سود المان‌های اقتصادی سفارشی: {profit:,} واحد بودجه.")
+
     notes.append(f"درآمد عمومی این دور: {revenue:,} واحد بودجه.")
     notes.append(f"کل سرمایه‌گذاری انجام‌شده: {total_spent:,} واحد بودجه.")
     return notes
@@ -404,21 +446,75 @@ class CountryGameGUI:
             self.messagebox.showinfo("المان تکراری", "این المان از قبل وجود دارد.")
             return
 
+        # دریافت مشخصات عملکردی المان
+        element_type = simpledialog.askstring(
+            "نوع المان", "نوع اصلی را وارد کنید (مثلاً اقتصادی):", parent=self.root
+        )
+        if element_type is None or not element_type.strip():
+            return
+        subtype = simpledialog.askstring(
+            "زیرنوع المان", "زیرنوع را وارد کنید (مثلاً انرژی):", parent=self.root
+        )
+        if subtype is None or not subtype.strip():
+            return
+        profit_text = simpledialog.askstring(
+            "درصد سود", "درصد سود را وارد کنید (۰ تا ۱۰۰):", parent=self.root
+        )
+        if profit_text is None:
+            return
+        try:
+            profit_percent = float(profit_text.replace("٪", "").replace(",", "."))
+            if not 0 <= profit_percent <= 100:
+                raise ValueError
+        except ValueError:
+            self.messagebox.showerror("درصد نامعتبر", "درصد سود باید عددی بین ۰ تا ۱۰۰ باشد.")
+            return
+        region = simpledialog.askstring(
+            "منطقه", "منطقهٔ فعالیت را وارد کنید (پیش‌فرض: پیش فرض):",
+            initialvalue="پیش فرض", parent=self.root
+        )
+        if region is None or not region.strip():
+            region = "پیش فرض"
+        security_text = simpledialog.askstring(
+            "امنیت", "سطح امنیت را وارد کنید (۰ تا ۱۰۰۰):",
+            initialvalue="0", parent=self.root
+        )
+        if security_text is None:
+            return
+        try:
+            security = int(security_text)
+            if not 0 <= security <= 1000:
+                raise ValueError
+        except ValueError:
+            self.messagebox.showerror("امنیت نامعتبر", "امنیت باید عدد صحیحی بین ۰ تا ۱۰۰۰ باشد.")
+            return
+
         number = 1
         while f"custom_{number}" in CATEGORIES:
             number += 1
-        CATEGORIES[f"custom_{number}"] = label
+        key = f"custom_{number}"
+        CATEGORIES[key] = label
+        ELEMENT_DETAILS[key] = {
+            "type": element_type.strip(),
+            "subtype": subtype.strip(),
+            "profit_percent": profit_percent,
+            "region": region.strip(),
+            "security": security,
+        }
         try:
             save_custom_elements()
+            save_element_details()
         except OSError as exc:
-            del CATEGORIES[f"custom_{number}"]
+            del CATEGORIES[key]
+            ELEMENT_DETAILS.pop(key, None)
             self.messagebox.showerror(
                 "خطا در ذخیره‌سازی", f"المان ذخیره نشد:\\n{exc}"
             )
             return
         self.messagebox.showinfo(
             "المان اضافه شد",
-            f"«{label}» به فهرست بخش‌ها اضافه شد و از این پس در تقسیم بودجه نمایش داده می‌شود.",
+            f"«{label}» با نوع {element_type.strip()} ({subtype.strip()})، سود {profit_percent:g}٪، "
+            f"منطقهٔ {region.strip()} و امنیت {security} ثبت شد. از این پس در تقسیم بودجه نمایش داده می‌شود.",
         )
 
     def start_game(self):
@@ -519,10 +615,20 @@ class CountryGameGUI:
                        style="CardTitle.TLabel").pack(anchor="e", pady=(14, 5))
         for key, label in CATEGORIES.items():
             value = country.metrics[key]
+            details = ELEMENT_DETAILS.get(key)
+            display_label = label
+            if details:
+                display_label += (
+                    f" | {details.get('type', '')} - {details.get('subtype', '')}"
+                    f" | سود {details.get('profit_percent', 0)}٪"
+                    f" | منطقه: {details.get('region', 'پیش فرض')}"
+                    f" | امنیت: {details.get('security', 0)}/۱۰۰۰"
+                )
             line = self.ttk.Frame(card, style="Card.TFrame")
             line.pack(fill="x", pady=3)
-            self.ttk.Label(line, text=f"{label}  —  {value:.1f}/100",
-                           style="Card.TLabel").pack(side="right")
+            self.ttk.Label(line, text=f"{display_label}  —  {value:.1f}/100",
+                           style="Card.TLabel", wraplength=650,
+                           justify="right").pack(side="right")
             bar = self.ttk.Progressbar(line, maximum=100, value=value, length=190)
             bar.pack(side="left", padx=8)
         self.ttk.Label(card, text="   •   ".join(notes), style="Card.TLabel",
