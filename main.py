@@ -1325,10 +1325,13 @@ class برنامه:
         انتخاب_شده = {'نام': None}
         def مختصات():
             نقشه.update_idletasks()
-            w, h = max(نقشه.winfo_width(), 650), max(nقشه.winfo_height(), 450)
+            w = max(نقشه.winfo_width(), 650)
+            تعداد_ردیف = max(1, (len(کشورها) + 5)//6)
+            h = max(نقشه.winfo_height(), 90 + تعداد_ردیف * 48)
+            نقشه.configure(scrollregion=(0, 0, w, h))
             حاشیه_بالا = 45
             فاصله_افقی = (w - 100) / 6
-            فاصله_عمودی = max(42, (h - 90) / max(1, (len(کشورها) + 5)//6))
+            فاصله_عمودی = max(42, (h - 90) / تعداد_ردیف)
             خروجی = {}
             for i, نام in enumerate(کشورها):
                 ستون, سطر = i % 6, i // 6
