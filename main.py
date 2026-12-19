@@ -439,8 +439,13 @@ class World:
         green_spending = D(c.policies.get("renewable_investment", "0"))
         total_spending = operating_cost + public_spending + education_spending + infra_spending + green_spending
         net = tax_income - total_spending
-        c.treasury += net
-        c.debt = max(ZERO, c.debt + max(ZERO, -net))
+        if net >= ZERO:
+            c.treasury += net
+        else:
+            shortfall = -net
+            cash_used = min(c.treasury, shortfall)
+            c.treasury -= cash_used
+            c.debt += shortfall - cash_used
         c.gdp = max(Decimal("1"), c.gdp + revenue * Decimal("0.35") + industry_profit * Decimal("0.15")
                     - operating_cost * Decimal("0.1"))
         self._ledger(c, "tax_income", tax_income, "درآمد مالیاتی دوره", "finance_engine")
@@ -600,7 +605,9 @@ class World:
                 continue
             value = contract.quantity_per_turn * contract.unit_price
             exporter.treasury += value
-            importer.treasury -= value
+            cash_used = min(importer.treasury, value)
+            importer.treasury -= cash_used
+            importer.debt += value - cash_used
             self._ledger(exporter, "export_receipt", value, f"صادرات {contract.product}", contract.id)
             self._ledger(importer, "import_payment", -value, f"واردات {contract.product}", contract.id)
             contract.turns_remaining -= 1
@@ -649,6 +656,17 @@ class World:
                     "assumptions": "سناریوهای ساده و قطعی؛ پیش‌بینی تضمین‌شده نیست.", "scenarios": results}
         self.forecasts.append(forecast)
         return forecast
+
+    def resolve_proposal(self, index: int, approve: bool) -> dict[str, Any]:
+        if index < 0 or index >= len(self.pending_proposals):
+            raise ValueError("شماره پیشنهاد معتبر نیست.")
+        proposal = self.pending_proposals.pop(index)
+        proposal["status"] = "approved" if approve else "rejected"
+        if approve:
+            self.apply_policy(proposal["country_id"], proposal["action"], proposal["value"])
+        self._record("proposal_resolution", "پیشنهاد عامل تعیین تکلیف شد", "اقدام راوی",
+                     [proposal["country_id"]], {"proposal": proposal, "approved": approve})
+        return proposal
 
     def simulate_scenario(self, country_id: str, policy: str, value: Any, periods: int = 3) -> dict[str, Any]:
         clone = World(":memory:", seed=11)
@@ -858,6 +876,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("ask", help="پرسش از دستیار راوی")
     p.add_argument("question")
 
+    p = sub.add_parser("approve", help="تأیید پیشنهاد عامل؛ شماره از گزارش پیشنهادها")
+    p.add_argument("index", type=int)
+    p = sub.add_parser("reject", help="رد پیشنهاد عامل")
+    p.add_argument("index", type=int)
+
     sub.add_parser("audit", help="اعتبارسنجی و بررسی زنجیره هش")
     sub.add_parser("pause", help="توقف زمان")
     sub.add_parser("resume", help="ادامه زمان")
@@ -915,6 +938,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             print_json(world.simulate_scenario(args.country_id, args.policy, args.value, args.periods))
         elif args.command == "ask":
             print(world.narrator_answer(args.question))
+        elif args.command == "approve":
+            print_json(world.resolve_proposal(args.index, True))
+            world.save()
+        elif args.command == "reject":
+            print_json(world.resolve_proposal(args.index, False))
+            world.save()
         elif args.command == "audit":
             print_json(world.audit())
         elif args.command == "pause":
