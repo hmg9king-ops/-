@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import random
 import textwrap
+import json
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Dict, List
 
@@ -19,6 +21,32 @@ CATEGORIES = {
     "research": "علم و فناوری",
     "environment": "محیط زیست و منابع طبیعی",
 }
+
+# المان‌های سفارشی در کنار بخش‌های پیش‌فرض نگهداری می‌شوند.
+CUSTOM_ELEMENTS_FILE = Path(__file__).with_name("custom_elements.json")
+
+
+def load_custom_elements() -> None:
+    """بارگذاری المان‌های سفارشی ذخیره‌شده از اجراهای قبلی."""
+    try:
+        data = json.loads(CUSTOM_ELEMENTS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            for key, label in data.items():
+                if isinstance(key, str) and key.startswith("custom_") and isinstance(label, str):
+                    CATEGORIES[key] = label
+    except (OSError, json.JSONDecodeError):
+        pass
+
+
+def save_custom_elements() -> None:
+    custom = {key: label for key, label in CATEGORIES.items()
+              if key.startswith("custom_")}
+    CUSTOM_ELEMENTS_FILE.write_text(
+        json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+load_custom_elements()
 
 COUNTRIES = [
     "ایران", "ترکیه", "عراق", "افغانستان", "پاکستان", "هند", "چین",
@@ -353,8 +381,45 @@ class CountryGameGUI:
         self.ttk.Spinbox(row, from_=1, to=8, width=6,
                          textvariable=self.count_var).pack(side="right", padx=8)
         self.ttk.Label(row, text="تعداد بازیکنان", style="Card.TLabel").pack(side="right")
+        self.ttk.Button(card, text="＋ افزودن المان دلخواه",
+                        command=self.add_custom_element).pack(anchor="e", pady=(12, 0))
         self.ttk.Button(page, text="شروع بازی  ←", style="Accent.TButton",
                         command=self.start_game).pack(anchor="e", pady=16)
+
+    def add_custom_element(self):
+        from tkinter import simpledialog
+
+        label = simpledialog.askstring(
+            "افزودن المان",
+            "نام المان جدید را وارد کنید؛ مثلاً کارخانه پتروشیمی:",
+            parent=self.root,
+        )
+        if label is None:
+            return
+        label = label.strip()
+        if not label:
+            self.messagebox.showwarning("نام خالی", "برای المان یک نام وارد کنید.")
+            return
+        if label in CATEGORIES.values():
+            self.messagebox.showinfo("المان تکراری", "این المان از قبل وجود دارد.")
+            return
+
+        number = 1
+        while f"custom_{number}" in CATEGORIES:
+            number += 1
+        CATEGORIES[f"custom_{number}"] = label
+        try:
+            save_custom_elements()
+        except OSError as exc:
+            del CATEGORIES[f"custom_{number}"]
+            self.messagebox.showerror(
+                "خطا در ذخیره‌سازی", f"المان ذخیره نشد:\\n{exc}"
+            )
+            return
+        self.messagebox.showinfo(
+            "المان اضافه شد",
+            f"«{label}» به فهرست بخش‌ها اضافه شد و از این پس در تقسیم بودجه نمایش داده می‌شود.",
+        )
 
     def start_game(self):
         count = self.count_var.get()
