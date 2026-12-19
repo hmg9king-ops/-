@@ -270,8 +270,248 @@ def play() -> None:
         round_number += 1
 
 
+
+
+class CountryGameGUI:
+    """رابط گرافیکی ساده با کتابخانهٔ استاندارد Tkinter."""
+
+    def __init__(self, root):
+        import tkinter as tk
+        from tkinter import ttk, messagebox
+
+        self.tk = tk
+        self.ttk = ttk
+        self.messagebox = messagebox
+        self.root = root
+        self.root.title("جهان‌ساز | مدیریت کشورها")
+        self.root.geometry("920x720")
+        self.root.minsize(760, 620)
+        self.root.configure(bg="#f4f1eb")
+
+        self.colors = {
+            "bg": "#f4f1eb", "card": "#fffdf8", "ink": "#263238",
+            "muted": "#718096", "accent": "#477c70", "accent2": "#e7b66b",
+            "line": "#e6e0d5", "soft": "#eaf2ee",
+        }
+        self.countries = []
+        self.round_number = 1
+        self.player_index = 0
+        self.vars = {}
+        self._style()
+        self.show_start()
+
+    def _style(self):
+        style = self.ttk.Style()
+        style.theme_use("clam")
+        style.configure("TFrame", background=self.colors["bg"])
+        style.configure("Card.TFrame", background=self.colors["card"])
+        style.configure("TLabel", background=self.colors["bg"],
+                        foreground=self.colors["ink"], font=("Tahoma", 10))
+        style.configure("Title.TLabel", font=("Tahoma", 21, "bold"),
+                        foreground=self.colors["accent"])
+        style.configure("Sub.TLabel", font=("Tahoma", 10),
+                        foreground=self.colors["muted"])
+        style.configure("Card.TLabel", background=self.colors["card"],
+                        foreground=self.colors["ink"], font=("Tahoma", 10))
+        style.configure("CardTitle.TLabel", background=self.colors["card"],
+                        foreground=self.colors["accent"], font=("Tahoma", 13, "bold"))
+        style.configure("TButton", font=("Tahoma", 10, "bold"), padding=(15, 9))
+        style.configure("Accent.TButton", background=self.colors["accent"],
+                        foreground="white")
+        style.map("Accent.TButton", background=[("active", "#35675c")])
+        style.configure("TSpinbox", padding=5, font=("Tahoma", 10))
+
+    def _clear(self):
+        for child in self.root.winfo_children():
+            child.destroy()
+
+    def _page(self, title_text, subtitle=None):
+        self._clear()
+        outer = self.ttk.Frame(self.root, padding=26)
+        outer.pack(fill="both", expand=True)
+        self.ttk.Label(outer, text="✦  جهان‌ساز", style="Title.TLabel").pack(anchor="e")
+        self.ttk.Label(outer, text=title_text,
+                       font=("Tahoma", 16, "bold")).pack(anchor="e", pady=(18, 3))
+        if subtitle:
+            self.ttk.Label(outer, text=subtitle, style="Sub.TLabel").pack(anchor="e")
+        return outer
+
+    def _card(self, parent):
+        card = self.ttk.Frame(parent, style="Card.TFrame", padding=18)
+        card.pack(fill="x", pady=9)
+        return card
+
+    def show_start(self):
+        page = self._page("به بازی مدیریت کشورها خوش آمدی!",
+                          "تصمیم‌های هوشمندانه بگیر، کشورها را آباد کن و نتیجه را ببین.")
+        card = self._card(page)
+        self.ttk.Label(card, text="🌍  چند بازیکن دارید؟",
+                       style="CardTitle.TLabel").pack(anchor="e", pady=(0, 12))
+        self.count_var = self.tk.IntVar(value=2)
+        row = self.ttk.Frame(card, style="Card.TFrame")
+        row.pack(anchor="e")
+        self.ttk.Spinbox(row, from_=1, to=8, width=6,
+                         textvariable=self.count_var).pack(side="right", padx=8)
+        self.ttk.Label(row, text="تعداد بازیکنان", style="Card.TLabel").pack(side="right")
+        self.ttk.Button(page, text="شروع بازی  ←", style="Accent.TButton",
+                        command=self.start_game).pack(anchor="e", pady=16)
+
+    def start_game(self):
+        count = self.count_var.get()
+        if not 1 <= count <= 8:
+            self.messagebox.showerror("تعداد نامعتبر", "تعداد بازیکنان باید بین ۱ تا ۸ باشد.")
+            return
+        self.countries = [
+            CountryState(name=name, budget=random.randint(900, 1200))
+            for name in draw_countries(count)
+        ]
+        self.round_number = 1
+        self.player_index = 0
+        self.show_turn()
+
+    def show_turn(self):
+        country = self.countries[self.player_index]
+        page = self._page(
+            f"سال {self.round_number}  |  نوبت بازیکن {self.player_index + 1}",
+            f"کشور: {country.name}     •     بودجهٔ این دور: {country.budget:,} واحد"
+        )
+        card = self._card(page)
+        self.ttk.Label(card, text="بودجه را میان بخش‌ها تقسیم کن",
+                       style="CardTitle.TLabel").pack(anchor="e")
+        self.ttk.Label(card, text="درصدها باید در مجموع دقیقاً ۱۰۰ شوند.",
+                       style="Card.TLabel").pack(anchor="e", pady=(4, 12))
+
+        self.vars = {}
+        grid = self.ttk.Frame(card, style="Card.TFrame")
+        grid.pack(fill="x")
+        for index, (key, label) in enumerate(CATEGORIES.items()):
+            row, col = divmod(index, 2)
+            cell = self.ttk.Frame(grid, style="Card.TFrame", padding=7)
+            cell.grid(row=row, column=col, sticky="ew", padx=5, pady=4)
+            self.ttk.Label(cell, text=label, style="Card.TLabel").pack(anchor="e")
+            var = self.tk.IntVar(value=12 if index < 7 else 16)
+            self.vars[key] = var
+            self.ttk.Spinbox(cell, from_=0, to=100, width=7,
+                             textvariable=var).pack(anchor="e", pady=4)
+        grid.columnconfigure(0, weight=1)
+        grid.columnconfigure(1, weight=1)
+
+        self.total_var = self.tk.StringVar(value="مجموع: 100٪")
+        self.ttk.Label(card, textvariable=self.total_var,
+                       style="CardTitle.TLabel").pack(anchor="e", pady=(10, 0))
+        for var in self.vars.values():
+            var.trace_add("write", self.update_total)
+
+        self.ttk.Button(page, text="ثبت تصمیم‌ها و ادامه  ←",
+                        style="Accent.TButton", command=self.submit_turn).pack(
+                            anchor="e", pady=12)
+        self.ttk.Label(page, text="نکته: اگر مجموع درصدها ۱۰۰ نیست، مقدارها را اصلاح کن.",
+                       style="Sub.TLabel").pack(anchor="e")
+
+    def update_total(self, *_):
+        try:
+            total = sum(v.get() for v in self.vars.values())
+            self.total_var.set(f"مجموع: {total}٪")
+        except (ValueError, self.tk.TclError):
+            self.total_var.set("مجموع: مقدار نامعتبر")
+
+    def submit_turn(self):
+        country = self.countries[self.player_index]
+        try:
+            percentages = {key: var.get() for key, var in self.vars.items()}
+        except (ValueError, self.tk.TclError):
+            self.messagebox.showerror("ورودی نامعتبر", "همهٔ درصدها باید عدد صحیح باشند.")
+            return
+        if any(value < 0 or value > 100 for value in percentages.values()):
+            self.messagebox.showerror("ورودی نامعتبر", "هر درصد باید بین صفر تا ۱۰۰ باشد.")
+            return
+        if sum(percentages.values()) != 100:
+            self.messagebox.showwarning("تقسیم بودجه", "مجموع درصدها باید دقیقاً ۱۰۰ باشد.")
+            return
+
+        allocations = {
+            key: country.budget * percent // 100
+            for key, percent in percentages.items()
+        }
+        notes = calculate_country(country, allocations)
+        event_text = apply_event(country)
+        self.show_report(country, notes, event_text)
+
+    def show_report(self, country, notes, event_text):
+        page = self._page(f"گزارش کشور {country.name}",
+                          f"سال {self.round_number}  •  {grade(country)}")
+        card = self._card(page)
+        self.ttk.Label(card, text="رویداد این سال",
+                       style="CardTitle.TLabel").pack(anchor="e")
+        self.ttk.Label(card, text=event_text, style="Card.TLabel",
+                       wraplength=790, justify="right").pack(anchor="e", pady=6)
+        self.ttk.Label(card, text=f"اقتصاد: {country.gdp:.1f}    |    "
+                                  f"رضایت عمومی: {country.happiness:.1f}/100",
+                       style="CardTitle.TLabel").pack(anchor="e", pady=8)
+        self.ttk.Label(card, text=f"خزانه: {country.treasury:,} واحد",
+                       style="Card.TLabel").pack(anchor="e")
+        self.ttk.Label(card, text="شاخص‌های کشور",
+                       style="CardTitle.TLabel").pack(anchor="e", pady=(14, 5))
+        for key, label in CATEGORIES.items():
+            value = country.metrics[key]
+            line = self.ttk.Frame(card, style="Card.TFrame")
+            line.pack(fill="x", pady=3)
+            self.ttk.Label(line, text=f"{label}  —  {value:.1f}/100",
+                           style="Card.TLabel").pack(side="right")
+            bar = self.ttk.Progressbar(line, maximum=100, value=value, length=190)
+            bar.pack(side="left", padx=8)
+        self.ttk.Label(card, text="   •   ".join(notes), style="Card.TLabel",
+                       wraplength=790, justify="right").pack(anchor="e", pady=(12, 0))
+
+        self.ttk.Button(page, text="ادامه  ←", style="Accent.TButton",
+                        command=self.next_player).pack(anchor="e", pady=12)
+
+    def next_player(self):
+        self.player_index += 1
+        if self.player_index < len(self.countries):
+            self.show_turn()
+        else:
+            self.show_ranking()
+
+    def show_ranking(self):
+        page = self._page("جدول وضعیت جهان",
+                          f"پایان سال {self.round_number}؛ عملکرد کشورها را مقایسه کن.")
+        card = self._card(page)
+        ranked = sorted(self.countries, key=score, reverse=True)
+        for rank, country in enumerate(ranked, 1):
+            line = self.ttk.Frame(card, style="Card.TFrame", padding=8)
+            line.pack(fill="x", pady=4)
+            self.ttk.Label(line, text=f"{rank}.  {country.name}",
+                           style="CardTitle.TLabel").pack(side="right")
+            self.ttk.Label(
+                line, text=f"امتیاز {score(country):.1f}  |  اقتصاد {country.gdp:.1f}"
+                           f"  |  رضایت {country.happiness:.1f}  |  {grade(country)}",
+                style="Card.TLabel"
+            ).pack(side="left")
+
+        buttons = self.ttk.Frame(page)
+        buttons.pack(fill="x", pady=12)
+        self.ttk.Button(buttons, text="پایان بازی",
+                        command=self.show_start).pack(side="left")
+        self.ttk.Button(buttons, text="سال بعدی  ←", style="Accent.TButton",
+                        command=self.next_year).pack(side="right")
+
+    def next_year(self):
+        for country in self.countries:
+            country.budget = next_budget(country)
+        self.round_number += 1
+        self.player_index = 0
+        self.show_turn()
+
+
 def main() -> None:
     try:
+        import tkinter as tk
+        root = tk.Tk()
+        CountryGameGUI(root)
+        root.mainloop()
+    except ImportError:
+        print("Tkinter در این پایتون نصب نیست؛ برای اجرای نسخهٔ گرافیکی آن را فعال کنید.")
         play()
     except (KeyboardInterrupt, EOFError):
         print("\nبازی متوقف شد. تا دیداری دیگر!")
