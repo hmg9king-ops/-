@@ -111,9 +111,9 @@ class Searcher:
             alpha = max(alpha, score)
             if alpha >= beta:
                 break
-        flag = 1 if best_score <= original_alpha else 0
+        flag = 2 if best_score <= original_alpha else 0
         if best_score >= beta:
-            flag = 2
+            flag = 1
         self.tt[key] = (best_score, flag, best_move)
         return best_score, best_line
 
